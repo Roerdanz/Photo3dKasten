@@ -1,5 +1,77 @@
 # Photo3dKasten
 
-Native macOS-App, die aus Fotos Lithophanien für den 3D-Druck erzeugt: flache Bilder und Lampenschirme, ausgelegt auf Prusa MK4 / MK4S (MMU3) und PrusaSlicer.
+Native macOS-App, die aus Fotos **Lithophanien** für den 3D-Druck erzeugt: dunkle Bildstellen werden dick, helle dünn. Gegen das Licht gehalten erscheint das Foto. Ausgelegt auf Prusa MK4 / MK4S + MMU3 und PrusaSlicer.
 
-Die App entsteht in Etappen; Details folgen mit dem ersten Pull Request.
+## Stand: Etappe 1 – flache Lithophanie
+
+- Foto per **Drag & Drop**, **Datei öffnen** (⌘O) oder **Fotos-Mediathek**
+- Größe frei oder per Vorlage (80×60 bis 200×150 mm), Höhe optional automatisch aus dem Foto
+- Dicke min./max. (Standard 0,8 / 3,0 mm), Rahmen, Ausschnitt mit Zoom und verschiebbarem Rahmen
+- **Erweitert:** Helligkeit, Kontrast, Gamma, Negativ, Glättung, Auflösung, Spiegeln, Rahmendicke, Filament-Vorlagen (weißes PLA, weißes PETG, naturfarbenes PLA)
+- Vorschau: Foto mit Ausschnitt, **„Im Licht“** (simuliert die beleuchtete Lithophanie) und **3D-Modell** zum Drehen
+- Prüfung gegen den Druckraum (250 × 210 × 220 mm) und Erfahrungswerte
+- Export als **3MF** (PrusaSlicer übernimmt 100 % Infill, 0,1 mm Schichthöhe und bei stehendem Druck einen 5-mm-Brim als Objekteinstellungen; Drucker- und Filamentprofil bleiben deine) oder **STL**
+- Eigene Vorlagen speichern (z. B. „Bild 10×15 Oma“)
+
+## App öffnen und starten (Xcode)
+
+Einmalig:
+
+1. **Xcode** aus dem App Store installieren und einmal starten (es installiert beim ersten Start noch Komponenten, einfach bestätigen).
+2. Das Projekt herunterladen: auf GitHub oben grün **Code → Download ZIP**, entpacken. (Oder mit GitHub Desktop klonen.)
+
+Dann jedes Mal:
+
+3. Im entpackten Ordner **`Photo3dKasten.xcodeproj`** doppelklicken. Xcode öffnet das Projekt.
+4. Oben in der Mitte der Xcode-Leiste muss **Photo3dKasten → My Mac** stehen.
+5. Auf den **▶︎-Knopf** (oben links) klicken oder **⌘R** drücken. Beim ersten Mal dauert das Bauen ein, zwei Minuten, danach öffnet sich die App.
+6. Beenden mit ⌘Q (oder in Xcode den ■-Knopf).
+
+Tipps:
+
+- Fragt Xcode nach einem „Team“ oder „Signing“: Das Projekt ist auf **„Sign to Run Locally“** eingestellt und braucht kein Apple-Entwicklerkonto. Falls doch eine Meldung kommt: links das blaue Projekt-Symbol anklicken → Target *Photo3dKasten* → **Signing & Capabilities** → bei *Signing Certificate* „Sign to Run Locally“ wählen.
+- Die App dauerhaft behalten: in Xcode **Product → Show Build Folder in Finder**, dort unter `Products/Release` die `Photo3dKasten.app` in den Programme-Ordner ziehen.
+- Nach einem Update einfach die neue Version herunterladen und wieder mit ▶︎ starten.
+
+## Bedienung in Kürze
+
+1. Foto ins Fenster ziehen.
+2. Links Größe, Dicke und Rand einstellen. In der Ansicht **„Foto & Ausschnitt“** den hellen Rahmen mit der Maus verschieben, Zoom links.
+3. In **„Im Licht“** prüfen, wie es beleuchtet aussehen wird.
+4. **Exportieren → 3MF** (⌘E). Ist PrusaSlicer installiert, öffnet sich die Datei direkt darin.
+
+Drucktipps: stehend drucken liefert die feinsten Details (Brim ist schon gesetzt), weißes PLA, 100 % Infill. Für ein neues Filament lohnt ein kleiner Testdruck (Vorlage „Klein 80 × 60“), danach Min./Max.-Dicke anpassen.
+
+## Aufbau
+
+```
+Photo3dKasten.xcodeproj   Xcode-Projekt (öffnen!)
+Photo3dKasten/            SwiftUI-Oberfläche (macOS 14+)
+LithoCore/                Rechenkern als Swift-Paket, ohne Apple-Oberflächen-Frameworks
+  Sources/LithoCore/
+    GrayImage.swift         Graustufenbild, Zuschnitt, Skalierung, Glättung
+    Settings.swift          Einstellungen, Tonwertkurve, Filamente, Drucker
+    FlatLithophane.swift    Foto → Dickenkarte → geschlossenes 3D-Netz
+    Mesh.swift              Dreiecksnetz, Prüfungen (dicht, Volumen)
+    Validation.swift        Hinweise zu Druckraum und Dicken
+    STLWriter.swift         binäre STL
+    ThreeMFWriter.swift     3MF mit PrusaSlicer-Objekteinstellungen
+    ZipWriter.swift         ZIP-Container für 3MF
+    Templates.swift         Vorlagen
+  Tests/                  automatische Tests (`swift test --package-path LithoCore`)
+```
+
+GitHub Actions baut bei jedem Pull Request App und Tests auf einem Mac.
+
+## Fahrplan
+
+| Etappe | Inhalt |
+| --- | --- |
+| 1 ✅ | Flache Lithophanie, Vorschau, STL/3MF-Export, Vorlagen |
+| 2 | Lampenschirm als Zylindermantel (ein oder mehrere Fotos rundum), einteilig zum Aufstecken |
+| 3 | Quadermantel mit einem Foto pro Seite, als Stück oder als Steckplatten |
+| 4 | Generierter Sockel und Deckel mit Kabeldurchführung; Lichtquellen LED-Teelicht (Ø 38 mm), USB-LED-Streifen, E14/E27 mit Mindestabstand und Wärmehinweis für PLA |
+| 5 | Serienmodus: Stapelverarbeitung mehrerer Fotos mit einer Vorlage, mehrere Objekte pro 3MF |
+| später | Farb-Lithophanie (CMYK-Schichten) für die MMU3; Druckaufträge direkt über PrusaLink / Prusa Connect |
+
+Die Architektur ist darauf vorbereitet: Dickenkarte und Netzaufbau sind getrennt (Zylinder und Quader bekommen eigene Netz-Bauer), der 3MF-Schreiber kann mehrere Objekte mit eigenen Einstellungen aufnehmen, und Druckerprofile sind eigene Typen.

@@ -1,0 +1,29 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode-Version
+        run: xcodebuild -version
+
+      - name: Kern testen (LithoCore)
+        run: swift test --package-path LithoCore
+
+      - name: App bauen
+        run: |
+          xcodebuild \
+            -project Photo3dKasten.xcodeproj \
+            -scheme Photo3dKasten \
+            -configuration Release \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            build

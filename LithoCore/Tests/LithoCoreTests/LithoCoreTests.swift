@@ -1,0 +1,248 @@
+import Foundation
+import XCTest
+@testable import LithoCore
+
+final class GrayImageTests: XCTestCase {
+    func testResampleDownAverages() {
+        let img = GrayImage(width: 4, height: 2, pixels: [0, 1, 0, 1,
+                                                          1, 0, 1, 0])
+        let small = img.resampled(width: 2, height: 1)
+        XCTAssertEqual(small.pixels, [0.5, 0.5])
+    }
+
+    func testMirror() {
+        let img = GrayImage(width: 3, height: 1, pixels: [0, 0.5, 1])
+        XCTAssertEqual(img.mirroredHorizontally().pixels, [1, 0.5, 0])
+    }
+
+    func testBlurKeepsConstantImage() {
+        let img = GrayImage(width: 10, height: 10, fill: 0.3)
+        for p in img.blurred(sigma: 2).pixels { XCTAssertEqual(p, 0.3, accuracy: 1e-5) }
+    }
+
+    func testToneCurve() {
+        XCTAssertEqual(ToneCurve(invert: true).apply(0.2), 0.8, accuracy: 1e-6)
+        XCTAssertEqual(ToneCurve(brightness: 0.1).apply(0.5), 0.6, accuracy: 1e-6)
+        XCTAssertEqual(ToneCurve(contrast: 2).apply(0.75), 1, accuracy: 1e-6)
+        XCTAssertTrue(ToneCurve().isIdentity)
+    }
+
+    func testCropMatchesTargetAspect() {
+        // Querformat 3:2 auf quadratisch zuschneiden
+        let r = CropSettings().rect(imageAspect: 1.5, targetAspect: 1)
+        XCTAssertEqual(r.width, 2.0 / 3.0, accuracy: 1e-9)
+        XCTAssertEqual(r.height, 1, accuracy: 1e-9)
+        XCTAssertEqual(r.x, 1.0 / 6.0, accuracy: 1e-9)
+        // Zoom 2, ganz nach links geschoben
+        let z = CropSettings(zoom: 2, centerX: 0, centerY: 0.5).rect(imageAspect: 1, targetAspect: 1)
+        XCTAssertEqual(z.width, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(z.x, 0, accuracy: 1e-9)
+        XCTAssertEqual(z.y, 0.25, accuracy: 1e-9)
+    }
+}
+
+final class FlatLithophaneTests: XCTestCase {
+    /// Verlauf von schwarz (links) nach weiß (rechts).
+    private func gradient(width: Int = 64, height: Int = 48) -> GrayImage {
+        var px = [Float]()
+        for _ in 0..<height { for x in 0..<width { px.append(Float(x) / Float(width - 1)) } }
+        return GrayImage(width: width, height: height, pixels: px)
+    }
+
+    func testHeightMapMapsDarkToThick() {
+        var s = LithophaneSettings()
+        s.widthMM = 40
+        s.heightMM = 30
+        s.borderWidthMM = 0
+        s.resolutionMM = 1
+        let map = FlatLithophaneBuilder.heightMap(from: gradient(), settings: s)
+        XCTAssertEqual(map.columns, 41)
+        XCTAssertEqual(map.rows, 31)
+        XCTAssertEqual(map[0, 15], 3.0, accuracy: 0.05)   // schwarz → max
+        XCTAssertEqual(map[40, 15], 0.8, accuracy: 0.05)  // weiß → min
+        XCTAssertGreaterThan(map[10, 15], map[30, 15])
+    }
+
+    func testBorderHasBorderThickness() {
+        var s = LithophaneSettings()
+        s.widthMM = 40
+        s.heightMM = 30
+        s.borderWidthMM = 3
+        s.resolutionMM = 0.5
+        s.borderThicknessMM = 3.5
+        let map = FlatLithophaneBuilder.heightMap(from: GrayImage(width: 10, height: 10, fill: 1), settings: s)
+        XCTAssertEqual(map[0, 0], 3.5)
+        XCTAssertEqual(map[2, 30], 3.5)       // x = 1 mm → Rahmen
+        XCTAssertEqual(map[40, 30], 0.8)      // Mitte → weiß → min
+        XCTAssertEqual(map[map.columns - 1, map.rows - 1], 3.5)
+    }
+
+    func testMeshIsWatertightWithPositiveVolume() {
+        var s = LithophaneSettings()
+        s.widthMM = 30
+        s.heightMM = 20
+        s.resolutionMM = 0.5
+        s.borderWidthMM = 2
+        let map = FlatLithophaneBuilder.heightMap(from: gradient(), settings: s)
+        let mesh = FlatLithophaneBuilder.mesh(from: map)
+        XCTAssertTrue(mesh.isWatertight)
+        XCTAssertGreaterThan(mesh.signedVolume, 0)
+        // Volumen liegt zwischen min- und max-Dicke × Fläche
+        XCTAssertGreaterThan(mesh.signedVolume, 30 * 20 * 0.8)
+        XCTAssertLessThan(mesh.signedVolume, 30 * 20 * 3.0)
+    }
+
+    func testUniformPlateVolumeIsExact() {
+        var s = LithophaneSettings()
+        s.widthMM = 20
+        s.heightMM = 10
+        s.resolutionMM = 1
+        s.borderWidthMM = 0
+        s.minThicknessMM = 1
+        s.maxThicknessMM = 3
+        let map = FlatLithophaneBuilder.heightMap(from: GrayImage(width: 4, height: 4, fill: 0), settings: s)
+        let mesh = FlatLithophaneBuilder.mesh(from: map)
+        XCTAssertEqual(mesh.signedVolume, 20 * 10 * 3, accuracy: 0.01)
+    }
+
+    func testUprightOrientation() {
+        var s = LithophaneSettings()
+        s.widthMM = 50
+        s.heightMM = 70
+        s.resolutionMM = 1
+        s.orientation = .upright
+        let mesh = FlatLithophaneBuilder.build(from: gradient(), settings: s)
+        let size = mesh.size
+        XCTAssertEqual(size.x, 50, accuracy: 1e-3)
+        XCTAssertEqual(size.z, 70, accuracy: 1e-3)
+        XCTAssertEqual(size.y, 3, accuracy: 0.01)
+        XCTAssertEqual(mesh.bounds.min.z, 0, accuracy: 1e-4)
+        XCTAssertTrue(mesh.isWatertight)
+        XCTAssertGreaterThan(mesh.signedVolume, 0)
+    }
+
+    func testFlatOrientation() {
+        var s = LithophaneSettings()
+        s.widthMM = 50
+        s.heightMM = 70
+        s.resolutionMM = 1
+        s.orientation = .flat
+        let mesh = FlatLithophaneBuilder.build(from: gradient(), settings: s)
+        XCTAssertEqual(mesh.size.y, 70, accuracy: 1e-3)
+        XCTAssertEqual(mesh.size.z, 3, accuracy: 0.01)
+        XCTAssertEqual(mesh.bounds.min.x, -25, accuracy: 1e-3)
+    }
+
+    func testBacklitPreviewIsBrightWhereThin() {
+        var s = LithophaneSettings()
+        s.widthMM = 20
+        s.heightMM = 10
+        s.borderWidthMM = 0
+        s.resolutionMM = 1
+        let map = FlatLithophaneBuilder.heightMap(from: gradient(), settings: s)
+        let preview = map.backlitPreview(attenuationPerMM: 1.4, minThicknessMM: 0.8)
+        XCTAssertGreaterThan(preview[20, 5], 0.9)   // hell → dünn → viel Licht
+        XCTAssertLessThan(preview[0, 5], 0.1)       // dunkel → dick → wenig Licht
+        let white = FlatLithophaneBuilder.heightMap(from: GrayImage(width: 4, height: 4, fill: 1), settings: s)
+        XCTAssertEqual(white.backlitPreview(attenuationPerMM: 1.4, minThicknessMM: 0.8)[3, 3], 1, accuracy: 1e-5)
+    }
+}
+
+final class ValidationTests: XCTestCase {
+    func testTooTallUprightIsError() {
+        var s = LithophaneSettings()
+        s.widthMM = 100
+        s.heightMM = 230
+        let issues = LithophaneValidator.check(s, printer: .mk4)
+        XCTAssertTrue(issues.contains { $0.severity == .error })
+    }
+
+    func testDefaultsHaveNoErrors() {
+        let issues = LithophaneValidator.check(LithophaneSettings(), printer: .mk4)
+        XCTAssertFalse(issues.contains { $0.severity == .error }, "\(issues)")
+    }
+
+    func testFlatRotatedHint() {
+        var s = LithophaneSettings()
+        s.orientation = .flat
+        s.widthMM = 200
+        s.heightMM = 240
+        let issues = LithophaneValidator.check(s, printer: .mk4)
+        XCTAssertTrue(issues.contains { $0.severity == .info })
+        XCTAssertFalse(issues.contains { $0.severity == .error })
+    }
+}
+
+final class TemplateTests: XCTestCase {
+    func testSettingsRoundTripAndMissingKeys() throws {
+        var s = LithophaneSettings()
+        s.widthMM = 123
+        s.tone.gamma = 1.4
+        s.orientation = .flat
+        let data = try JSONEncoder().encode(LithoTemplate(name: "Test", settings: s))
+        let back = try JSONDecoder().decode(LithoTemplate.self, from: data)
+        XCTAssertEqual(back.settings, s)
+
+        let old = try JSONDecoder().decode(LithophaneSettings.self, from: Data(#"{"widthMM": 90}"#.utf8))
+        XCTAssertEqual(old.widthMM, 90)
+        XCTAssertEqual(old.maxThicknessMM, 3.0)
+    }
+
+    func testBuiltInTemplatesFitPrinter() {
+        for t in LithoTemplate.builtIn {
+            XCTAssertFalse(LithophaneValidator.check(t.settings).contains { $0.severity == .error }, t.name)
+        }
+        XCTAssertEqual(Set(LithoTemplate.builtIn.map(\.id)).count, LithoTemplate.builtIn.count)
+    }
+}
+
+final class ExportTests: XCTestCase {
+    private func smallMesh() -> Mesh {
+        var s = LithophaneSettings()
+        s.widthMM = 10
+        s.heightMM = 8
+        s.resolutionMM = 1
+        return FlatLithophaneBuilder.build(from: GrayImage(width: 8, height: 8, fill: 0.5), settings: s)
+    }
+
+    func testBinarySTLSize() {
+        let mesh = smallMesh()
+        let data = STLWriter.data(for: mesh)
+        XCTAssertEqual(data.count, 84 + 50 * mesh.triangles.count)
+        let count = data.subdata(in: 80..<84).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+        XCTAssertEqual(Int(UInt32(littleEndian: count)), mesh.triangles.count)
+    }
+
+    func testNumberFormatting() {
+        func f(_ v: Float) -> String {
+            var b = [UInt8]()
+            ThreeMFWriter.appendNumber(v, to: &b)
+            return String(decoding: b, as: UTF8.self)
+        }
+        XCTAssertEqual(f(0), "0")
+        XCTAssertEqual(f(1.5), "1.5")
+        XCTAssertEqual(f(-2.25), "-2.25")
+        XCTAssertEqual(f(0.005), "0.005")
+        XCTAssertEqual(f(125), "125")
+        XCTAssertEqual(f(3.00004), "3")
+    }
+
+    func testCRC32() {
+        XCTAssertEqual(CRC32.checksum(Data("123456789".utf8)), 0xCBF4_3926)
+    }
+
+    func test3MFContainsExpectedParts() {
+        let mesh = smallMesh()
+        let object = PrintObject(name: "Test & Co", mesh: mesh,
+                                 slicerSettings: PrusaSlicerSettings.lithophane(orientation: .upright))
+        let data = ThreeMFWriter.data(objects: [object], title: "Test", compress: false)
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(data.starts(with: [0x50, 0x4B, 0x03, 0x04]))
+        XCTAssertTrue(text.contains("[Content_Types].xml"))
+        XCTAssertTrue(text.contains("3D/3dmodel.model"))
+        XCTAssertTrue(text.contains("key=\"fill_density\" value=\"100%\""))
+        XCTAssertTrue(text.contains("name=\"Test &amp; Co\""))
+        XCTAssertTrue(text.contains("transform=\"1 0 0 0 1 0 0 0 1 125 105 0\""))
+        XCTAssertTrue(text.contains("lastid=\"\(mesh.triangles.count - 1)\""))
+    }
+}
