@@ -22,6 +22,19 @@ Native macOS-App, die aus Fotos **Lithophanien** für den 3D-Druck erzeugt: dunk
 - Export als **3MF** (PrusaSlicer übernimmt 100 % Infill, 0,1 mm Schichthöhe und bei stehendem Druck einen 5-mm-Brim als Objekteinstellungen; Drucker- und Filamentprofil bleiben deine) oder **STL**
 - Eigene Vorlagen speichern (z. B. „Bild 10×15 Oma“)
 
+## App ohne Xcode starten (empfohlen)
+
+1. Auf GitHub rechts unter **Releases** „Photo3dKasten – neueste Version“ öffnen und **Photo3dKasten.zip** laden: [direkt hier](https://github.com/Roerdanz/Photo3dKasten/releases/download/neueste/Photo3dKasten.zip).
+2. Die ZIP im Finder doppelklicken, **Photo3dKasten.app** in den Ordner **Programme** ziehen.
+3. Beim **ersten Start** meldet macOS, dass die App nicht von einem verifizierten Entwickler stammt (sie ist nicht bei Apple registriert):
+   - App doppelklicken, Meldung mit **Fertig** bzw. **OK** schließen.
+   - **Systemeinstellungen → Datenschutz & Sicherheit** öffnen, nach unten scrollen: bei „Photo3dKasten wurde blockiert“ auf **Dennoch öffnen** klicken und mit Passwort bzw. Touch ID bestätigen.
+   - Ab dann startet die App normal per Doppelklick.
+   - Alternative für Terminal-Freunde: `xattr -dr com.apple.quarantine /Applications/Photo3dKasten.app`
+4. Für ein Update einfach die neue ZIP laden und die alte App ersetzen (danach ggf. Schritt 3 wiederholen).
+
+Zwischenstände aus Pull Requests gibt es ebenfalls fertig gebaut: im Pull Request unter **Checks → Build → Artifacts** (dafür bei GitHub angemeldet sein).
+
 ## App öffnen und starten (Xcode)
 
 Einmalig:

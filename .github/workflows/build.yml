@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -18,12 +22,36 @@ jobs:
       - name: Kern testen (LithoCore)
         run: swift test --package-path LithoCore
 
-      - name: App bauen
+      - name: App bauen (Universal, ad hoc signiert)
         run: |
           xcodebuild \
             -project Photo3dKasten.xcodeproj \
             -scheme Photo3dKasten \
             -configuration Release \
-            -destination 'platform=macOS' \
-            CODE_SIGNING_ALLOWED=NO \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build \
+            ONLY_ACTIVE_ARCH=NO \
             build
+          APP=build/Build/Products/Release/Photo3dKasten.app
+          lipo -info "$APP/Contents/MacOS/Photo3dKasten"
+          codesign --verify --verbose "$APP"
+          ditto -c -k --keepParent "$APP" Photo3dKasten.zip
+
+      - name: App als Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Photo3dKasten-${{ github.sha }}
+          path: Photo3dKasten.zip
+
+      - name: Release „Neueste Version“ aktualisieren (nur main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f neueste
+          git push -f origin neueste
+          gh release delete neueste --yes || true
+          gh release create neueste Photo3dKasten.zip \
+            --title "Photo3dKasten – neueste Version" \
+            --notes "Automatisch gebaut aus main (${GITHUB_SHA::7}). Beim ersten Öffnen: siehe README, Abschnitt „App ohne Xcode starten“." \
+            --prerelease
