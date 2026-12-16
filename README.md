@@ -6,7 +6,7 @@ Native macOS-App, die aus Fotos **Lithophanien** für den 3D-Druck erzeugt: dunk
 
 **Runder Lampenschirm** (neu in Etappe 2)
 - Zylindermantel mit Relief außen und glatter Innenwand, wird auf einen vorhandenen Sockel gesteckt
-- Ein Foto rundum oder mehrere Fotos nebeneinander (Reihenfolge änderbar, Ausschnitt pro Foto), dazwischen ein schmaler Steg; die Naht liegt hinten
+- Ein Foto rundum oder mehrere Fotos nebeneinander (Reihenfolge änderbar, Ausschnitt sowie Helligkeit, Kontrast und Gamma pro Foto), dazwischen ein schmaler Steg; die Naht liegt hinten
 - Maße: Sockel-Durchmesser (plus 0,4 mm Spiel), Höhe, Rand oben, Steckrand unten
 - Vorlagen „Lampe rund 12 cm“, „Lampe rund 15 cm“, „Windlicht rund 9 cm“
 - Prüfung gegen Druckraum, Hinweise zu Passung und Wärme (nur LED-Licht)

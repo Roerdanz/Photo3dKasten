@@ -37,14 +37,17 @@ public struct HeightMap: Sendable {
     }
 }
 
-/// Ein Foto mit seinem Ausschnitt.
+/// Ein Foto mit seinem Ausschnitt und optional eigener Tonwertkurve.
 public struct PhotoInput: Sendable {
     public var image: GrayImage
     public var crop: CropSettings
+    /// Eigene Helligkeit/Kontrast/Gamma für dieses Foto; `nil` = die gemeinsame aus den Einstellungen.
+    public var tone: ToneCurve?
 
-    public init(image: GrayImage, crop: CropSettings = CropSettings()) {
+    public init(image: GrayImage, crop: CropSettings = CropSettings(), tone: ToneCurve? = nil) {
         self.image = image
         self.crop = crop
+        self.tone = tone
     }
 }
 
@@ -138,7 +141,7 @@ public enum LithophaneBuilder {
             let innerRows = max(2, Int((rect.height / res).rounded()) + 1)
             picture = picture.resampled(width: innerCols, height: innerRows)
             if s.mirror { picture = picture.mirroredHorizontally() }
-            picture = picture.applying(s.tone)
+            picture = picture.applying(photo.tone ?? s.tone)
             picture = picture.blurred(sigma: s.smoothingMM / res)
 
             // 3. Helligkeit → Dicke (dunkel = dick)

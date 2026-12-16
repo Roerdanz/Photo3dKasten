@@ -40,8 +40,10 @@ struct LoadedPhoto: Identifiable {
     var image: CGImage
     var gray: GrayImage
     var crop = CropSettings()
+    /// Eigene Helligkeit/Kontrast/Gamma; `nil` = gemeinsame Einstellung
+    var tone: ToneCurve?
 
-    var input: PhotoInput { PhotoInput(image: gray, crop: crop) }
+    var input: PhotoInput { PhotoInput(image: gray, crop: crop, tone: tone) }
 }
 
 /// Zentraler Zustand der App: Fotos, Einstellungen, Vorschau und Export.
@@ -231,6 +233,26 @@ final class AppModel {
         set {
             guard let index = selectedIndex else { return }
             photos[index].crop.zoom = newValue
+            scheduleUpdate()
+        }
+    }
+
+    /// Ob das ausgewählte Foto eine eigene Tonwertkurve hat. Beim Einschalten startet sie mit der gemeinsamen.
+    var selectedHasOwnTone: Bool {
+        get { selectedPhoto?.tone != nil }
+        set {
+            guard let index = selectedIndex else { return }
+            photos[index].tone = newValue ? (photos[index].tone ?? settings.tone) : nil
+            scheduleUpdate(immediately: true)
+        }
+    }
+
+    /// Tonwertkurve des ausgewählten Fotos (eigene oder gemeinsame).
+    var selectedTone: ToneCurve {
+        get { selectedPhoto?.tone ?? settings.tone }
+        set {
+            guard let index = selectedIndex else { return }
+            photos[index].tone = newValue
             scheduleUpdate()
         }
     }

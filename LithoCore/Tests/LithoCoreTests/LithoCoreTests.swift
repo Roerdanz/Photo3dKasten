@@ -235,6 +235,20 @@ final class CylinderTests: XCTestCase {
         XCTAssertTrue(LithophaneValidator.check(s).contains { $0.severity == .error })
     }
 
+    func testPerPhotoToneOverridesGlobal() {
+        var s = cylinderSettings()
+        s.cylinder.ribWidthMM = 0
+        s.cylinder.rimTopMM = 0
+        s.cylinder.rimBottomMM = 0
+        s.tone = ToneCurve(invert: true)              // global: Negativ
+        let white = GrayImage(width: 4, height: 4, fill: 1)
+        let photos = [PhotoInput(image: white),                       // global → schwarz → dick
+                      PhotoInput(image: white, tone: ToneCurve())]    // eigene Kurve → weiß → dünn
+        let map = LithophaneBuilder.heightMap(photos: photos, settings: s)
+        XCTAssertEqual(map[map.columns / 4, 10], 3.0, accuracy: 1e-4)
+        XCTAssertEqual(map[3 * map.columns / 4, 10], 0.8, accuracy: 1e-4)
+    }
+
     func testFlatUsesOnlyFirstPhoto() {
         var s = LithophaneSettings()
         s.widthMM = 20

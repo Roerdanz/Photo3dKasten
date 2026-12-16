@@ -11,6 +11,7 @@ struct SettingsPanel: View {
         Form {
             shapeSection
             photosSection
+            photoToneSection
             templateSection
             sizeSection
             thicknessSection
@@ -60,6 +61,31 @@ struct SettingsPanel: View {
                 Text("Für das flache Bild wird das ausgewählte Foto verwendet.")
             case .cylinder:
                 Text("Alle Fotos werden in dieser Reihenfolge nebeneinander rundum gelegt, das erste beginnt hinten an der Naht.")
+            }
+        }
+    }
+
+    // MARK: Foto anpassen
+
+    @ViewBuilder
+    private var photoToneSection: some View {
+        if let photo = model.selectedPhoto {
+            Section {
+                Toggle("Eigene Helligkeit für dieses Foto", isOn: $model.selectedHasOwnTone)
+                if model.selectedHasOwnTone {
+                    SliderRow(title: "Helligkeit", value: $model.selectedTone.brightness, range: -0.5...0.5,
+                              step: 0.01, unit: "", fractionDigits: 2)
+                    SliderRow(title: "Kontrast", value: $model.selectedTone.contrast, range: 0.3...2.5,
+                              step: 0.05, unit: "", fractionDigits: 2)
+                    SliderRow(title: "Gamma (Mitteltöne)", value: $model.selectedTone.gamma, range: 0.4...2.5,
+                              step: 0.05, unit: "", fractionDigits: 2)
+                    Toggle("Negativ", isOn: $model.selectedTone.invert)
+                    Button("Wie alle anderen Fotos") { model.selectedHasOwnTone = false }
+                }
+            } header: {
+                Text("Foto anpassen: \(photo.name)")
+            } footer: {
+                Text("Ohne eigene Werte gilt die gemeinsame Einstellung unter „Erweitert“.")
             }
         }
     }
@@ -205,7 +231,7 @@ struct SettingsPanel: View {
         Section {
             DisclosureGroup("Erweitert", isExpanded: $showAdvanced) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Helligkeit & Kontrast").font(.headline).padding(.top, 4)
+                    Text("Helligkeit & Kontrast (alle Fotos)").font(.headline).padding(.top, 4)
                     SliderRow(title: "Helligkeit", value: $model.settings.tone.brightness, range: -0.5...0.5,
                               step: 0.01, unit: "", fractionDigits: 2)
                     SliderRow(title: "Kontrast", value: $model.settings.tone.contrast, range: 0.3...2.5,
@@ -298,9 +324,15 @@ struct PhotoRow: View {
                 .opacity(isUsed ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 2) {
                 Text(photo.name).lineLimit(1)
-                Text("\(photo.image.width) × \(photo.image.height) px")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text("\(photo.image.width) × \(photo.image.height) px")
+                    if photo.tone != nil {
+                        Image(systemName: "slider.horizontal.3")
+                            .help("Eigene Helligkeit/Kontrast")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             Spacer()
             Button { onMove(-1) } label: { Image(systemName: "chevron.up") }
