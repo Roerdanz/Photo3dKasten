@@ -38,20 +38,32 @@ public struct LithoTemplate: Codable, Sendable, Equatable, Identifiable {
         s.cylinder.heightMM = height
         return LithoTemplate(id: UUID(uuidString: String(format: "00000000-0000-0000-0001-%012d", Int(base * 1000 + height)))!,
                              name: name, settings: s)
+    } + ([
+        ("Lampe eckig 12 cm (Sockel 80 × 80)", BoxConstruction.onePiece, 80, 120),
+        ("Lampe eckig Steckplatten 10 × 10 × 15 cm", BoxConstruction.panels, 100, 150),
+    ] as [(String, BoxConstruction, Double, Double)]).map { name, construction, base, height in
+        var s = LithophaneSettings()
+        s.shape = .box
+        s.box.construction = construction
+        s.box.baseWidthMM = base
+        s.box.baseDepthMM = base
+        s.box.heightMM = height
+        return LithoTemplate(id: UUID(uuidString: String(format: "00000000-0000-0000-0002-%012d", Int(base * 1000 + height)))!,
+                             name: name, settings: s)
     }
 }
 
 /// Bequeme Exportfunktionen.
 public enum LithophaneExport {
-    public static func stl(photos: [PhotoInput], settings: LithophaneSettings, name: String) -> Data {
-        STLWriter.data(for: LithophaneBuilder.build(photos: photos, settings: settings), name: name)
+    public static func stl(photos: [PhotoInput], settings: LithophaneSettings, name: String,
+                           printer: PrinterProfile = .mk4) -> Data {
+        STLWriter.data(for: LithophaneBuilder.build(photos: photos, settings: settings, printer: printer), name: name)
     }
 
     public static func threeMF(photos: [PhotoInput], settings: LithophaneSettings, name: String,
                                printer: PrinterProfile = .mk4) -> Data {
-        let mesh = LithophaneBuilder.build(photos: photos, settings: settings)
-        let object = PrintObject(name: name, mesh: mesh, slicerSettings: PrusaSlicerSettings.lithophane(for: settings))
-        return ThreeMFWriter.data(objects: [object], printer: printer, title: name)
+        let objects = LithophaneBuilder.printObjects(photos: photos, settings: settings, name: name, printer: printer)
+        return ThreeMFWriter.data(objects: objects, printer: printer, title: name)
     }
 
     /// Flache Lithophanie aus einem Foto (Ausschnitt aus `settings.crop`).

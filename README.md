@@ -2,9 +2,15 @@
 
 Native macOS-App, die aus Fotos **Lithophanien** für den 3D-Druck erzeugt: dunkle Bildstellen werden dick, helle dünn. Gegen das Licht gehalten erscheint das Foto. Ausgelegt auf Prusa MK4 / MK4S + MMU3 und PrusaSlicer.
 
-## Stand: Etappe 2 – flaches Bild und runder Lampenschirm
+## Stand: Etappe 3 – flaches Bild, runde und eckige Lampenschirme
 
-**Runder Lampenschirm** (neu in Etappe 2)
+**Eckiger Lampenschirm** (neu in Etappe 3)
+- Quadermantel mit einem Foto pro Seite (vorne, rechts, hinten, links; weniger Fotos werden wiederholt)
+- Bauart **Ein Stück**: geschlossener Schirm mit massiven Ecken, Relief außen, glatte Innenseite zum Aufstecken auf einen Sockel
+- Bauart **Steckplatten**: vier flache Platten plus vier Eckpfosten mit Nuten; die Platten werden von oben eingeschoben. Die 3MF enthält alle acht Teile auf dem Bett angeordnet, mit passenden Einstellungen je Teil (Platten 100 % Infill, Pfosten 30 %)
+- Vorlagen „Lampe eckig 12 cm“ und „Lampe eckig Steckplatten 10 × 10 × 15 cm“
+
+**Runder Lampenschirm**
 - Zylindermantel mit Relief außen und glatter Innenwand, wird auf einen vorhandenen Sockel gesteckt
 - Ein Foto rundum oder mehrere Fotos nebeneinander (Reihenfolge änderbar, Ausschnitt sowie Helligkeit, Kontrast und Gamma pro Foto), dazwischen ein schmaler Steg; die Naht liegt hinten
 - Maße: Sockel-Durchmesser (plus 0,4 mm Spiel), Höhe, Rand oben, Steckrand unten
@@ -57,9 +63,9 @@ Tipps:
 
 ## Bedienung in Kürze
 
-1. Oben links die Form wählen: „Flaches Bild“ oder „Lampenschirm rund“.
+1. Oben links die Form wählen: „Flaches Bild“, „Lampe rund“ oder „Lampe eckig“.
 2. Foto(s) ins Fenster ziehen. Links Größe, Dicke und Rand einstellen. In der Ansicht **„Foto & Ausschnitt“** den hellen Rahmen mit der Maus verschieben, Zoom links.
-3. In **„Im Licht“** prüfen (beim runden Schirm abgewickelt), wie es beleuchtet aussehen wird.
+3. In **„Im Licht“** prüfen (bei Lampen abgewickelt), im **3D-Modell** zusammengebaut drehen, wie es beleuchtet aussehen wird.
 4. **Exportieren → 3MF** (⌘E). Ist PrusaSlicer installiert, öffnet sich die Datei direkt darin.
 
 Drucktipps: stehend drucken liefert die feinsten Details (Brim ist schon gesetzt), weißes PLA, 100 % Infill. Für ein neues Filament lohnt ein kleiner Testdruck (Vorlage „Klein 80 × 60“), danach Min./Max.-Dicke anpassen.
@@ -74,7 +80,9 @@ LithoCore/                Rechenkern als Swift-Paket, ohne Apple-Oberflächen-Fr
     GrayImage.swift         Graustufenbild, Zuschnitt, Skalierung, Glättung
     Settings.swift          Einstellungen, Tonwertkurve, Filamente, Drucker
     FlatLithophane.swift    Layout, Fotos → Dickenkarte, flaches 3D-Netz
-    CylinderLithophane.swift  Zylindermantel aus der Dickenkarte
+    CylinderLithophane.swift  Röhren-Netz (rund und eckig), Zylindermantel
+    BoxLithophane.swift     Quader: Seiten, ein Stück, Steckplatten, Anordnung auf dem Bett
+    Extrusion.swift         Körper aus 2D-Umrissen (Eckpfosten, später Sockel/Deckel)
     Mesh.swift              Dreiecksnetz, Prüfungen (dicht, Volumen)
     Validation.swift        Hinweise zu Druckraum und Dicken
     STLWriter.swift         binäre STL
@@ -92,7 +100,7 @@ GitHub Actions baut bei jedem Pull Request App und Tests auf einem Mac und teste
 | --- | --- |
 | 1 ✅ | Flache Lithophanie, Vorschau, STL/3MF-Export, Vorlagen |
 | 2 ✅ | Lampenschirm als Zylindermantel (ein oder mehrere Fotos rundum), einteilig zum Aufstecken |
-| 3 | Quadermantel mit einem Foto pro Seite, als Stück oder als Steckplatten |
+| 3 ✅ | Quadermantel mit einem Foto pro Seite, als Stück oder als Steckplatten |
 | 4 | Generierter Sockel und Deckel mit Kabeldurchführung; Lichtquellen LED-Teelicht (Ø 38 mm), USB-LED-Streifen, E14/E27 mit Mindestabstand und Wärmehinweis für PLA |
 | 5 | Serienmodus: Stapelverarbeitung mehrerer Fotos mit einer Vorlage, mehrere Objekte pro 3MF |
 | danach | Windows-App mit demselben Rechenkern |

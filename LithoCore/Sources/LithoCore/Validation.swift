@@ -25,6 +25,8 @@ public enum LithophaneValidator {
             checkFlatSize(s, printer: printer, into: &issues)
         case .cylinder:
             checkCylinder(s, printer: printer, into: &issues)
+        case .box:
+            checkBox(s, printer: printer, into: &issues)
         }
 
         // Dicken
@@ -84,6 +86,52 @@ public enum LithophaneValidator {
                 issues.append(.init(.info, "Passt nur um 90° gedreht auf das Bett – in PrusaSlicer einmal drehen."))
             }
         }
+    }
+
+    private static func checkBox(_ s: LithophaneSettings, printer: PrinterProfile, into issues: inout [ValidationIssue]) {
+        let b = s.box
+        if b.heightMM > printer.maxZ {
+            issues.append(.init(.error, "Höhe \(mm(b.heightMM)) mm ist höher als der Druckraum (\(mm(printer.maxZ)) mm)."))
+        }
+        if min(b.baseWidthMM, b.baseDepthMM) < 30 {
+            issues.append(.init(.error, "Innenmaß unter 30 mm: Darin hat keine Lichtquelle Platz."))
+        }
+        if b.rimTopMM + b.rimBottomMM >= b.heightMM - 10 {
+            issues.append(.init(.error, "Die Ränder oben und unten lassen kaum Platz für die Bilder."))
+        }
+        switch b.construction {
+        case .onePiece:
+            let size = s.printSizeMM
+            let fits = size.x <= printer.bedX && size.y <= printer.bedY
+            let fitsRotated = size.y <= printer.bedX && size.x <= printer.bedY
+            if !fits && !fitsRotated {
+                issues.append(.init(.error, "Grundfläche \(mm(size.x)) × \(mm(size.y)) mm passt nicht auf das Druckbett."))
+            }
+            if b.rimBottomMM < 3 {
+                issues.append(.init(.warning, "Unterer Rand unter 3 mm: Der Schirm sitzt wackelig auf dem Sockel."))
+            }
+            if b.cornerMM < 2 {
+                issues.append(.init(.warning, "Ecken unter 2 mm sind sehr dünn und brechen leicht."))
+            }
+        case .panels:
+            let tb = s.effectiveBorderThicknessMM
+            if b.postSizeMM < 2 * b.slotDepthMM + tb + b.slotClearanceMM + 1 {
+                issues.append(.init(.error, "Eckpfosten zu schmal für zwei Nuten: mindestens \(mm((2 * b.slotDepthMM + tb + b.slotClearanceMM + 1).rounded(.up))) mm."))
+            }
+            if b.slotDepthMM < 2 {
+                issues.append(.init(.warning, "Nuttiefe unter 2 mm: Die Platten halten schlecht."))
+            }
+            if b.slotClearanceMM < 0.15 {
+                issues.append(.init(.warning, "Weniger als 0,15 mm Spiel in der Nut: Die Platten klemmen eventuell."))
+            }
+            let footprints = BoxLithophaneBuilder.panelFootprints(s)
+            if footprints.contains(where: { $0.0 > printer.bedX }) {
+                issues.append(.init(.error, "Eine Platte ist breiter als das Druckbett."))
+            } else if !BedPacking.pack(footprints, printer: printer).fits {
+                issues.append(.init(.warning, "Nicht alle Teile passen auf eine Druckplatte. In PrusaSlicer auf zwei Druckaufträge verteilen."))
+            }
+        }
+        issues.append(.init(.info, "Nur LED-Licht verwenden (LED-Teelicht oder LED-Lampe). Echte Kerzen und Glühbirnen machen PLA weich."))
     }
 
     private static func checkCylinder(_ s: LithophaneSettings, printer: PrinterProfile, into issues: inout [ValidationIssue]) {

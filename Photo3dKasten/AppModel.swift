@@ -80,11 +80,21 @@ final class AppModel {
     var selectedIndex: Int? { photos.firstIndex { $0.id == selectedPhotoID } }
     var selectedPhoto: LoadedPhoto? { selectedIndex.map { photos[$0] } }
 
-    /// Fotos, die in das Modell eingehen: flach nur das ausgewählte, rund alle in Reihenfolge.
+    /// Fotos, die in das Modell eingehen: flach nur das ausgewählte, rund alle, eckig die ersten vier.
     var activePhotos: [LoadedPhoto] {
         switch settings.shape {
         case .flat: return selectedPhoto.map { [$0] } ?? []
         case .cylinder: return photos
+        case .box: return Array(photos.prefix(4))
+        }
+    }
+
+    /// Ob ein Foto der Liste ins Modell eingeht (für die Anzeige).
+    func isUsed(index: Int, id: UUID) -> Bool {
+        switch settings.shape {
+        case .flat: return id == selectedPhotoID
+        case .cylinder: return true
+        case .box: return index < 4
         }
     }
 
@@ -95,7 +105,12 @@ final class AppModel {
     /// Seitenverhältnis der Bildfläche, auf die das ausgewählte Foto zugeschnitten wird.
     var selectedRegionAspect: Double {
         let regions = LithophaneLayout.regions(for: settings, photoCount: max(1, activePhotos.count))
-        let index = settings.shape == .flat ? 0 : min(selectedIndex ?? 0, regions.count - 1)
+        let index: Int
+        switch settings.shape {
+        case .flat: index = 0
+        case .cylinder: index = min(selectedIndex ?? 0, regions.count - 1)
+        case .box: index = min(selectedIndex ?? 0, 3)
+        }
         return regions[max(0, index)].aspectRatio
     }
 
@@ -301,21 +316,9 @@ final class AppModel {
         let fine = LithophaneBuilder.heightMap(photos: photos, settings: settings, resolutionMM: backlitResolution)
         let backlit = fine.backlitPreview(attenuationPerMM: settings.filament.attenuationPerMM,
                                           minThicknessMM: settings.minThicknessMM)
-        // 3D-Modell: gröber (bis ca. 150 000 Punkte), damit die Ansicht flüssig bleibt
+        // 3D-Modell zusammengebaut: gröber (bis ca. 150 000 Punkte), damit die Ansicht flüssig bleibt
         let meshResolution = max(settings.resolutionMM, (area / 150_000).squareRoot())
-        let coarse = LithophaneBuilder.heightMap(photos: photos, settings: settings, resolutionMM: meshResolution)
-        let mesh: Mesh
-        switch settings.shape {
-        case .flat:
-            // Bild zur Kamera (+Z), unabhängig von der Druckausrichtung
-            mesh = FlatLithophaneBuilder.mesh(from: coarse).centeredOnBed()
-        case .cylinder:
-            // Achse nach oben (SceneKit-Y), Bildmitte zur Kamera: (x, y, z) → (x, z, −y)
-            let radius = settings.cylinder.innerRadiusMM
-            let height = Float(settings.cylinder.heightMM)
-            mesh = CylinderLithophaneBuilder.mesh(from: coarse, innerRadiusMM: radius)
-                .mapped { Vec3($0.x, $0.z - height / 2, -$0.y) }
-        }
+        let mesh = LithophaneBuilder.previewMesh(photos: photos, settings: settings, resolutionMM: meshResolution)
         return PreviewResult(backlit: backlit, mesh: mesh)
     }
 
@@ -330,6 +333,10 @@ final class AppModel {
             let base = photos.count == 1 ? photos[0].name : "Lampe"
             let diameter = Int(settings.printSizeMM.x.rounded())
             return "\(base) rund D\(diameter)x\(Int(settings.cylinder.heightMM.rounded()))mm"
+        case .box:
+            let b = settings.box
+            let kind = b.construction == .panels ? "Steckplatten" : "eckig"
+            return "Lampe \(kind) \(Int(b.baseWidthMM.rounded()))x\(Int(b.baseDepthMM.rounded()))x\(Int(b.heightMM.rounded()))mm"
         }
     }
 
@@ -358,7 +365,7 @@ final class AppModel {
                     case .threeMF:
                         data = LithophaneExport.threeMF(photos: photos, settings: settings, name: name, printer: printer)
                     case .stl:
-                        data = LithophaneExport.stl(photos: photos, settings: settings, name: name)
+                        data = LithophaneExport.stl(photos: photos, settings: settings, name: name, printer: printer)
                     }
                     try data.write(to: url, options: .atomic)
                     return .success(())

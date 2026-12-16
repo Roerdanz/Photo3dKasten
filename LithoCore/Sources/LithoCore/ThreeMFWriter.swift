@@ -27,9 +27,11 @@ public enum PrusaSlicerSettings {
         switch s.shape {
         case .flat:
             return lithophane(orientation: s.orientation)
-        case .cylinder:
+        case .box where s.box.construction == .panels:
+            return lithophane(orientation: s.orientation)
+        case .cylinder, .box:
             let size = s.printSizeMM
-            let slender = size.z / max(1, size.x) > 3
+            let slender = size.z / max(1, min(size.x, size.y)) > 3
             return [
                 ("fill_density", "100%"),
                 ("layer_height", "0.1"),
@@ -38,6 +40,14 @@ public enum PrusaSlicerSettings {
             ]
         }
     }
+
+    /// Eckpfosten: normale Festigkeit reicht, Brim gegen Umkippen.
+    public static let post: [(key: String, value: String)] = [
+        ("fill_density", "30%"),
+        ("layer_height", "0.2"),
+        ("brim_type", "outer_only"),
+        ("brim_width", "5"),
+    ]
 
     public static func lithophane(orientation: PrintOrientation) -> [(key: String, value: String)] {
         var settings: [(key: String, value: String)] = [

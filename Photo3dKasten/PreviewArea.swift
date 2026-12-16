@@ -7,6 +7,14 @@ struct PreviewArea: View {
     @Bindable var model: AppModel
     @State private var dropTargeted = false
 
+    private var backlitCaption: String? {
+        switch model.settings.shape {
+        case .flat: return nil
+        case .cylinder: return "Abgewickelt: So sieht der Schirm rundum aus (Naht links und rechts)."
+        case .box: return "Abgewickelt: vorne, rechts, hinten, links."
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if !model.photos.isEmpty {
@@ -28,8 +36,7 @@ struct PreviewArea: View {
                         }
                     case .backlit:
                         BacklitView(image: model.backlitImage,
-                                    caption: model.settings.shape == .cylinder
-                                        ? "Abgewickelt: So sieht der Schirm rundum aus (Naht links und rechts)." : nil)
+                                    caption: backlitCaption)
                     case .model3D:
                         if let mesh = model.previewMesh {
                             MeshSceneView(mesh: mesh, revision: model.meshRevision)
@@ -71,7 +78,7 @@ private struct DropPlaceholder: View {
                 .foregroundStyle(.secondary)
             Text("Foto hierher ziehen")
                 .font(.title2)
-            Text("oder oben rechts „Datei öffnen“ bzw. „Fotos-Mediathek“ wählen.\nFür runde Lampen gern mehrere Fotos – sie werden nebeneinander rundum gelegt.")
+            Text("oder oben rechts „Datei öffnen“ bzw. „Fotos-Mediathek“ wählen.\nFür Lampen gern mehrere Fotos: rund liegen sie nebeneinander, eckig eins pro Seite.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
         }
@@ -175,6 +182,9 @@ private struct StatusBar: View {
                 case .cylinder:
                     Text("Ø \(format(size.x)) mm außen, Ø \(format(s.cylinder.innerDiameterMM, 1)) mm innen, \(format(size.z)) mm hoch")
                     Text("\(model.photos.count) Foto\(model.photos.count == 1 ? "" : "s") rundum")
+                case .box:
+                    Text("\(format(size.x)) × \(format(size.y)) × \(format(size.z)) mm, innen \(format(s.box.innerWidthMM, 1)) × \(format(s.box.innerDepthMM, 1)) mm")
+                    Text(s.box.construction == .panels ? "4 Platten + 4 Eckpfosten" : "ein Stück")
                 }
             }
             Spacer()
