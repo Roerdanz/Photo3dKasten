@@ -256,7 +256,7 @@ final class AppModel {
                 self.statusMessage = "Gespeichert: \(url.lastPathComponent)"
                 if openInSlicer, let slicer = Self.prusaSlicerURL {
                     NSWorkspace.shared.open([url], withApplicationAt: slicer,
-                                            configuration: NSWorkspace.OpenConfiguration())
+                                            configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
                 } else {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
