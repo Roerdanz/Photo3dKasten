@@ -90,7 +90,7 @@ private struct PhotoCropView: View {
         GeometryReader { geo in
             let fit = Self.aspectFit(CGSize(width: image.width, height: image.height), in: geo.size)
             let r = model.cropRect
-            let crop = CGRect(x: fit.minX + r.x * fit.width, y: fit.minY + r.y * fit.height,
+            let cropBox = CGRect(x: fit.minX + r.x * fit.width, y: fit.minY + r.y * fit.height,
                               width: r.width * fit.width, height: r.height * fit.height)
             ZStack(alignment: .topLeading) {
                 Image(decorative: image, scale: 1)
@@ -99,13 +99,13 @@ private struct PhotoCropView: View {
                     .offset(x: fit.minX, y: fit.minY)
                 Path { path in
                     path.addRect(fit)
-                    path.addRect(crop)
+                    path.addRect(cropBox)
                 }
                 .fill(Color.black.opacity(0.55), style: FillStyle(eoFill: true))
                 Rectangle()
                     .stroke(Color.white, lineWidth: 2)
-                    .frame(width: crop.width, height: crop.height)
-                    .offset(x: crop.minX, y: crop.minY)
+                    .frame(width: cropBox.width, height: cropBox.height)
+                    .offset(x: cropBox.minX, y: cropBox.minY)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
