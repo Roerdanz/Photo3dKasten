@@ -9,6 +9,8 @@ struct SettingsPanel: View {
 
     var body: some View {
         Form {
+            shapeSection
+            photosSection
             templateSection
             sizeSection
             thicknessSection
@@ -18,6 +20,48 @@ struct SettingsPanel: View {
             issuesSection
         }
         .formStyle(.grouped)
+    }
+
+    // MARK: Form
+
+    private var shapeSection: some View {
+        Section {
+            Picker("Form", selection: $model.settings.shape) {
+                ForEach(LithophaneShape.allCases) { shape in
+                    Text(shape.displayName).tag(shape)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+
+    // MARK: Fotos
+
+    private var photosSection: some View {
+        Section {
+            if model.photos.isEmpty {
+                Text("Noch kein Foto. Ins Fenster ziehen oder oben rechts öffnen.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(model.photos.enumerated()), id: \.element.id) { index, photo in
+                PhotoRow(photo: photo, index: index, count: model.photos.count,
+                         isSelected: photo.id == model.selectedPhotoID,
+                         isUsed: model.settings.shape == .cylinder || photo.id == model.selectedPhotoID,
+                         onSelect: { model.select(photo.id) },
+                         onMove: { model.movePhoto(photo.id, by: $0) },
+                         onRemove: { model.removePhoto(photo.id) })
+            }
+        } header: {
+            Text("Fotos")
+        } footer: {
+            switch model.settings.shape {
+            case .flat:
+                Text("Für das flache Bild wird das ausgewählte Foto verwendet.")
+            case .cylinder:
+                Text("Alle Fotos werden in dieser Reihenfolge nebeneinander rundum gelegt, das erste beginnt hinten an der Naht.")
+            }
+        }
     }
 
     // MARK: Vorlage
@@ -57,14 +101,38 @@ struct SettingsPanel: View {
 
     // MARK: Größe
 
+    @ViewBuilder
     private var sizeSection: some View {
-        Section("Größe") {
-            NumberRow(title: "Breite", value: $model.settings.widthMM, range: 20...250, step: 5, unit: "mm")
-            Toggle("Höhe aus dem Foto übernehmen", isOn: $model.keepPhotoAspect)
-            NumberRow(title: "Höhe", value: $model.settings.heightMM, range: 20...250, step: 5, unit: "mm")
-                .disabled(model.keepPhotoAspect)
-            NumberRow(title: "Rand", value: $model.settings.borderWidthMM, range: 0...20, step: 0.5, unit: "mm",
-                      fractionDigits: 1)
+        switch model.settings.shape {
+        case .flat:
+            Section("Größe") {
+                NumberRow(title: "Breite", value: $model.settings.widthMM, range: 20...250, step: 5, unit: "mm")
+                Toggle("Höhe aus dem Foto übernehmen", isOn: $model.keepPhotoAspect)
+                NumberRow(title: "Höhe", value: $model.settings.heightMM, range: 20...250, step: 5, unit: "mm")
+                    .disabled(model.keepPhotoAspect)
+                NumberRow(title: "Rand", value: $model.settings.borderWidthMM, range: 0...20, step: 0.5, unit: "mm",
+                          fractionDigits: 1)
+            }
+        case .cylinder:
+            Section {
+                NumberRow(title: "Sockel-Durchmesser", value: $model.settings.cylinder.baseDiameterMM,
+                          range: 30...200, step: 1, unit: "mm", fractionDigits: 1)
+                NumberRow(title: "Höhe", value: $model.settings.cylinder.heightMM, range: 30...220, step: 5,
+                          unit: "mm")
+                NumberRow(title: "Rand oben", value: $model.settings.cylinder.rimTopMM, range: 0...20, step: 0.5,
+                          unit: "mm", fractionDigits: 1)
+                NumberRow(title: "Rand unten (Steckrand)", value: $model.settings.cylinder.rimBottomMM,
+                          range: 0...30, step: 0.5, unit: "mm", fractionDigits: 1)
+                NumberRow(title: "Steg zwischen Fotos", value: $model.settings.cylinder.ribWidthMM,
+                          range: 0...10, step: 0.5, unit: "mm", fractionDigits: 1)
+                LabeledContent("Außendurchmesser") {
+                    Text("\(model.settings.printSizeMM.x, format: .number.precision(.fractionLength(1))) mm")
+                }
+            } header: {
+                Text("Lampenschirm")
+            } footer: {
+                Text("Sockel-Durchmesser: Außenmaß des Sockels oder Steckrings, auf den der Schirm gesteckt wird. Am besten mit dem Messschieber messen.")
+            }
         }
     }
 
@@ -95,14 +163,15 @@ struct SettingsPanel: View {
 
     private var cropSection: some View {
         Section {
-            SliderRow(title: "Zoom", value: $model.settings.crop.zoom, range: 1...4, step: 0.05, unit: "×",
+            SliderRow(title: "Zoom", value: $model.selectedZoom, range: 1...4, step: 0.05, unit: "×",
                       fractionDigits: 2)
-            Button("Ausschnitt zurücksetzen") { model.settings.crop = CropSettings() }
-                .disabled(model.settings.crop == CropSettings())
+                .disabled(model.selectedPhoto == nil)
+            Button("Ausschnitt zurücksetzen") { model.resetSelectedCrop() }
+                .disabled((model.selectedPhoto?.crop ?? CropSettings()) == CropSettings())
         } header: {
             Text("Ausschnitt")
         } footer: {
-            Text("In der Ansicht „Foto & Ausschnitt“ den hellen Rahmen mit der Maus verschieben.")
+            Text("Gilt für das ausgewählte Foto. In der Ansicht „Foto & Ausschnitt“ den hellen Rahmen mit der Maus verschieben.")
         }
     }
 
@@ -115,10 +184,14 @@ struct SettingsPanel: View {
                     Text(printer.name).tag(printer)
                 }
             }
-            Picker("Ausrichtung", selection: $model.settings.orientation) {
-                ForEach(PrintOrientation.allCases) { orientation in
-                    Text(orientation.displayName).tag(orientation)
+            if model.settings.shape == .flat {
+                Picker("Ausrichtung", selection: $model.settings.orientation) {
+                    ForEach(PrintOrientation.allCases) { orientation in
+                        Text(orientation.displayName).tag(orientation)
+                    }
                 }
+            } else {
+                LabeledContent("Ausrichtung", value: "Stehend, Öffnung unten")
             }
             if AppModel.prusaSlicerURL != nil {
                 Toggle("3MF danach in PrusaSlicer öffnen", isOn: $model.openInPrusaSlicerAfterExport)
@@ -158,7 +231,7 @@ struct SettingsPanel: View {
 
                     Divider()
                     Text("Rahmen").font(.headline)
-                    Toggle("Rahmen so dick wie Max. Dicke", isOn: Binding(
+                    Toggle("Rahmen/Ränder so dick wie Max. Dicke", isOn: Binding(
                         get: { model.settings.borderThicknessMM == nil },
                         set: { model.settings.borderThicknessMM = $0 ? nil : model.settings.maxThicknessMM }
                     ))
@@ -201,6 +274,51 @@ struct SettingsPanel: View {
 }
 
 // MARK: - Bausteine
+
+/// Eine Zeile in der Fotoliste mit Vorschaubild und Knöpfen.
+struct PhotoRow: View {
+    let photo: LoadedPhoto
+    let index: Int
+    let count: Int
+    let isSelected: Bool
+    let isUsed: Bool
+    let onSelect: () -> Void
+    let onMove: (Int) -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(decorative: photo.image, scale: 1)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6)
+                    .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 3))
+                .opacity(isUsed ? 1 : 0.45)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(photo.name).lineLimit(1)
+                Text("\(photo.image.width) × \(photo.image.height) px")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button { onMove(-1) } label: { Image(systemName: "chevron.up") }
+                .buttonStyle(.borderless)
+                .disabled(index == 0)
+                .help("Nach vorne")
+            Button { onMove(1) } label: { Image(systemName: "chevron.down") }
+                .buttonStyle(.borderless)
+                .disabled(index == count - 1)
+                .help("Nach hinten")
+            Button(role: .destructive) { onRemove() } label: { Image(systemName: "trash") }
+                .buttonStyle(.borderless)
+                .help("Foto entfernen")
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { onSelect() }
+    }
+}
 
 /// Zahlenfeld mit Stepper, z. B. für Breite und Höhe.
 struct NumberRow: View {

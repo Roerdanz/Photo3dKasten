@@ -1,26 +1,30 @@
 import Foundation
 
 /// Dickenkarte einer Lithophanie: für jeden Rasterpunkt die Materialdicke in Millimetern.
-/// Zeile 0 ist die obere Bildkante.
+/// Zeile 0 ist die obere Bildkante. Bei `wraps` (Zylinder) schließt die letzte Spalte
+/// wieder an die erste an, es gibt also keine doppelte Randspalte.
 public struct HeightMap: Sendable {
     public let columns: Int
     public let rows: Int
     public let widthMM: Double
     public let heightMM: Double
+    public let wraps: Bool
     public var thickness: [Float]
 
-    public init(columns: Int, rows: Int, widthMM: Double, heightMM: Double, thickness: [Float]) {
+    public init(columns: Int, rows: Int, widthMM: Double, heightMM: Double, wraps: Bool = false,
+                thickness: [Float]) {
         precondition(columns >= 2 && rows >= 2 && thickness.count == columns * rows)
         self.columns = columns
         self.rows = rows
         self.widthMM = widthMM
         self.heightMM = heightMM
+        self.wraps = wraps
         self.thickness = thickness
     }
 
     public subscript(column: Int, row: Int) -> Float { thickness[row * columns + column] }
 
-    public var spacingX: Double { widthMM / Double(columns - 1) }
+    public var spacingX: Double { wraps ? widthMM / Double(columns) : widthMM / Double(columns - 1) }
     public var spacingY: Double { heightMM / Double(rows - 1) }
 
     /// Simuliert, wie die Lithophanie im Gegenlicht aussieht (1 = hell, 0 = dunkel).
@@ -33,59 +37,154 @@ public struct HeightMap: Sendable {
     }
 }
 
-/// Erzeugt flache Lithophanien: Foto → Dickenkarte → geschlossenes 3D-Netz.
-public enum FlatLithophaneBuilder {
-    /// Rechnet ein Foto in eine Dickenkarte um.
-    /// - Parameter resolutionMM: überschreibt die Auflösung aus den Einstellungen (z. B. gröber für die Vorschau).
-    public static func heightMap(from image: GrayImage, settings s: LithophaneSettings,
+/// Ein Foto mit seinem Ausschnitt.
+public struct PhotoInput: Sendable {
+    public var image: GrayImage
+    public var crop: CropSettings
+
+    public init(image: GrayImage, crop: CropSettings = CropSettings()) {
+        self.image = image
+        self.crop = crop
+    }
+}
+
+/// Ein Rechteck in Millimetern auf der (abgewickelten) Fläche, Ursprung oben links.
+public struct MMRect: Sendable, Equatable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public var aspectRatio: Double { width / max(0.001, height) }
+}
+
+/// Wo auf der (abgewickelten) Fläche welche Fotos liegen.
+public enum LithophaneLayout {
+    /// Größe der Fläche in mm und ob sie rundum geschlossen ist (Zylinder).
+    public static func canvas(for s: LithophaneSettings) -> (width: Double, height: Double, wraps: Bool) {
+        switch s.shape {
+        case .flat:
+            return (max(2, s.widthMM), max(2, s.heightMM), false)
+        case .cylinder:
+            // Bezugsumfang: Außenseite bei maximaler Dicke
+            let radius = s.cylinder.innerRadiusMM + s.maxThicknessMM
+            return (2 * Double.pi * radius, max(2, s.cylinder.heightMM), true)
+        }
+    }
+
+    /// Wie viele Fotos die Form aufnehmen kann (`nil` = beliebig viele).
+    public static func maxPhotos(for shape: LithophaneShape) -> Int? {
+        switch shape {
+        case .flat: return 1
+        case .cylinder: return nil
+        }
+    }
+
+    /// Bildflächen für `photoCount` Fotos.
+    public static func regions(for s: LithophaneSettings, photoCount: Int) -> [MMRect] {
+        let c = canvas(for: s)
+        switch s.shape {
+        case .flat:
+            let border = max(0, min(s.borderWidthMM, min(c.width, c.height) / 2 - 0.5))
+            return [MMRect(x: border, y: border, width: c.width - 2 * border, height: c.height - 2 * border)]
+        case .cylinder:
+            let n = max(1, photoCount)
+            let rib = max(0, s.cylinder.ribWidthMM)
+            let top = max(0, s.cylinder.rimTopMM)
+            let bottom = max(0, s.cylinder.rimBottomMM)
+            let height = max(1, c.height - top - bottom)
+            let segment = max(1, c.width / Double(n) - rib)
+            // Jeder Abschnitt hat links und rechts einen halben Steg; die Naht liegt bei x = 0.
+            return (0..<n).map { k in
+                MMRect(x: Double(k) * (c.width / Double(n)) + rib / 2, y: top, width: segment, height: height)
+            }
+        }
+    }
+}
+
+/// Erzeugt Lithophanien aller Formen: Fotos → Dickenkarte → geschlossenes, druckfertig ausgerichtetes Netz.
+public enum LithophaneBuilder {
+    public static func heightMap(photos: [PhotoInput], settings s: LithophaneSettings,
                                  resolutionMM: Double? = nil) -> HeightMap {
         let res = max(0.05, resolutionMM ?? s.resolutionMM)
-        let width = max(2, s.widthMM)
-        let height = max(2, s.heightMM)
-        let border = max(0, min(s.borderWidthMM, min(width, height) / 2 - 0.5))
-        let innerW = width - 2 * border
-        let innerH = height - 2 * border
+        let canvas = LithophaneLayout.canvas(for: s)
+        let usedPhotos = LithophaneLayout.maxPhotos(for: s.shape).map { Array(photos.prefix($0)) } ?? photos
+        let regions = LithophaneLayout.regions(for: s, photoCount: usedPhotos.count)
 
-        // 1. Ausschnitt passend zum Seitenverhältnis der Bildfläche
-        let rect = s.crop.rect(imageAspect: image.aspectRatio, targetAspect: innerW / innerH)
-        var picture = image.cropped(to: rect)
-
-        // 2. Auf das Raster der Bildfläche skalieren und aufbereiten
-        let innerCols = max(2, Int((innerW / res).rounded()) + 1)
-        let innerRows = max(2, Int((innerH / res).rounded()) + 1)
-        picture = picture.resampled(width: innerCols, height: innerRows)
-        if s.mirror { picture = picture.mirroredHorizontally() }
-        picture = picture.applying(s.tone)
-        picture = picture.blurred(sigma: s.smoothingMM / res)
-
-        // 3. Helligkeit → Dicke (dunkel = dick)
-        let columns = max(2, Int((width / res).rounded()) + 1)
-        let rows = max(2, Int((height / res).rounded()) + 1)
-        let sx = width / Double(columns - 1)
-        let sy = height / Double(rows - 1)
+        let columns = canvas.wraps ? max(3, Int((canvas.width / res).rounded()))
+                                   : max(2, Int((canvas.width / res).rounded()) + 1)
+        let rows = max(2, Int((canvas.height / res).rounded()) + 1)
+        var map = HeightMap(columns: columns, rows: rows, widthMM: canvas.width, heightMM: canvas.height,
+                            wraps: canvas.wraps,
+                            thickness: Array(repeating: Float(s.effectiveBorderThicknessMM), count: columns * rows))
+        let sx = map.spacingX, sy = map.spacingY
         let tMin = Float(min(s.minThicknessMM, s.maxThicknessMM))
         let tMax = Float(max(s.minThicknessMM, s.maxThicknessMM))
-        let tBorder = Float(s.effectiveBorderThicknessMM)
         let eps = 1e-6
 
-        var thickness = [Float](repeating: 0, count: columns * rows)
-        for j in 0..<rows {
-            let yTop = Double(j) * sy
-            let rowInBorder = border > 0 && (yTop < border - eps || yTop > height - border + eps)
-            let v = Float((yTop - border) / innerH)
-            for i in 0..<columns {
-                let x = Double(i) * sx
-                let index = j * columns + i
-                if rowInBorder || (border > 0 && (x < border - eps || x > width - border + eps)) {
-                    thickness[index] = tBorder
-                } else {
-                    let u = Float((x - border) / innerW)
+        for (photo, rect) in zip(usedPhotos, regions) {
+            // 1. Ausschnitt passend zum Seitenverhältnis der Bildfläche
+            let cropRect = photo.crop.rect(imageAspect: photo.image.aspectRatio, targetAspect: rect.aspectRatio)
+            var picture = photo.image.cropped(to: cropRect)
+            // 2. Auf das Raster der Bildfläche skalieren und aufbereiten
+            let innerCols = max(2, Int((rect.width / res).rounded()) + 1)
+            let innerRows = max(2, Int((rect.height / res).rounded()) + 1)
+            picture = picture.resampled(width: innerCols, height: innerRows)
+            if s.mirror { picture = picture.mirroredHorizontally() }
+            picture = picture.applying(s.tone)
+            picture = picture.blurred(sigma: s.smoothingMM / res)
+
+            // 3. Helligkeit → Dicke (dunkel = dick)
+            let i0 = max(0, Int(((rect.x - eps) / sx).rounded(.up)))
+            let i1 = min(columns - 1, Int(((rect.x + rect.width + eps) / sx).rounded(.down)))
+            let j0 = max(0, Int(((rect.y - eps) / sy).rounded(.up)))
+            let j1 = min(rows - 1, Int(((rect.y + rect.height + eps) / sy).rounded(.down)))
+            guard i0 <= i1, j0 <= j1 else { continue }
+            for j in j0...j1 {
+                let v = Float((Double(j) * sy - rect.y) / rect.height)
+                for i in i0...i1 {
+                    let u = Float((Double(i) * sx - rect.x) / rect.width)
                     let lum = picture.sample(u: u, v: v)
-                    thickness[index] = tMin + (1 - lum) * (tMax - tMin)
+                    map.thickness[j * columns + i] = tMin + (1 - lum) * (tMax - tMin)
                 }
             }
         }
-        return HeightMap(columns: columns, rows: rows, widthMM: width, heightMM: height, thickness: thickness)
+        return map
+    }
+
+    /// Baut das Netz zur Dickenkarte und richtet es für den Druck aus (mittig, auf Z = 0).
+    public static func mesh(from map: HeightMap, settings s: LithophaneSettings) -> Mesh {
+        switch s.shape {
+        case .flat:
+            return FlatLithophaneBuilder.oriented(FlatLithophaneBuilder.mesh(from: map), s.orientation)
+        case .cylinder:
+            return CylinderLithophaneBuilder.mesh(from: map, innerRadiusMM: s.cylinder.innerRadiusMM).centeredOnBed()
+        }
+    }
+
+    public static func build(photos: [PhotoInput], settings: LithophaneSettings,
+                             resolutionMM: Double? = nil) -> Mesh {
+        mesh(from: heightMap(photos: photos, settings: settings, resolutionMM: resolutionMM), settings: settings)
+    }
+}
+
+/// Flache Lithophanien.
+public enum FlatLithophaneBuilder {
+    /// Rechnet ein Foto in eine Dickenkarte um (Ausschnitt aus `settings.crop`).
+    /// - Parameter resolutionMM: überschreibt die Auflösung aus den Einstellungen (z. B. gröber für die Vorschau).
+    public static func heightMap(from image: GrayImage, settings: LithophaneSettings,
+                                 resolutionMM: Double? = nil) -> HeightMap {
+        var s = settings
+        s.shape = .flat
+        return LithophaneBuilder.heightMap(photos: [PhotoInput(image: image, crop: s.crop)], settings: s,
+                                           resolutionMM: resolutionMM)
     }
 
     /// Baut aus einer Dickenkarte einen geschlossenen Körper:

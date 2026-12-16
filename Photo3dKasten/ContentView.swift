@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Bindable var model: AppModel
-    @State private var photoItem: PhotosPickerItem?
+    @State private var photoItems: [PhotosPickerItem] = []
 
     var body: some View {
         NavigationSplitView {
@@ -14,7 +14,7 @@ struct ContentView: View {
         } detail: {
             PreviewArea(model: model)
         }
-        .navigationTitle(model.sourceName.isEmpty ? "Photo3dKasten" : model.sourceName)
+        .navigationTitle(model.settings.shape.displayName)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -24,7 +24,7 @@ struct ContentView: View {
                 }
                 .help("Foto aus einer Datei öffnen (⌘O)")
 
-                PhotosPicker(selection: $photoItem, matching: .images) {
+                PhotosPicker(selection: $photoItems, maxSelectionCount: 12, matching: .images) {
                     Label("Fotos-Mediathek", systemImage: "photo.on.rectangle")
                 }
                 .help("Foto aus der Fotos-Mediathek wählen")
@@ -39,25 +39,29 @@ struct ContentView: View {
                 .help("Druckdatei speichern")
             }
         }
-        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.image]) { result in
-            if case .success(let url) = result {
-                model.load(url: url)
+        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.image],
+                      allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                model.load(urls: urls)
             }
         }
-        .onChange(of: photoItem) { _, item in
-            guard let item else { return }
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    model.load(data: data, name: "Foto aus Mediathek")
-                } else {
-                    model.errorMessage = "Das Foto konnte nicht aus der Mediathek geladen werden."
+                for (index, item) in items.enumerated() {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        model.load(data: data, name: "Mediathek-Foto \(index + 1)")
+                    } else {
+                        model.errorMessage = "Ein Foto konnte nicht aus der Mediathek geladen werden."
+                    }
                 }
-                photoItem = nil
+                photoItems = []
             }
         }
         .onChange(of: model.settings) { oldValue, newValue in
-            if model.keepPhotoAspect,
-               oldValue.widthMM != newValue.widthMM || oldValue.borderWidthMM != newValue.borderWidthMM {
+            if model.keepPhotoAspect, newValue.shape == .flat,
+               oldValue.widthMM != newValue.widthMM || oldValue.borderWidthMM != newValue.borderWidthMM
+                || oldValue.shape != newValue.shape {
                 model.adjustHeightToPhoto()
             }
             model.scheduleUpdate()

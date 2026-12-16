@@ -9,7 +9,7 @@ struct PreviewArea: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let image = model.sourceImage {
+            if !model.photos.isEmpty {
                 Picker("Ansicht", selection: $model.previewMode) {
                     ForEach(PreviewMode.allCases) { mode in
                         Text(mode.rawValue).tag(mode)
@@ -23,9 +23,13 @@ struct PreviewArea: View {
                 ZStack(alignment: .topTrailing) {
                     switch model.previewMode {
                     case .photo:
-                        PhotoCropView(model: model, image: image)
+                        if let photo = model.selectedPhoto {
+                            PhotoCropView(model: model, image: photo.image, crop: photo.crop)
+                        }
                     case .backlit:
-                        BacklitView(image: model.backlitImage)
+                        BacklitView(image: model.backlitImage,
+                                    caption: model.settings.shape == .cylinder
+                                        ? "Abgewickelt: So sieht der Schirm rundum aus (Naht links und rechts)." : nil)
                     case .model3D:
                         if let mesh = model.previewMesh {
                             MeshSceneView(mesh: mesh, revision: model.meshRevision)
@@ -67,7 +71,8 @@ private struct DropPlaceholder: View {
                 .foregroundStyle(.secondary)
             Text("Foto hierher ziehen")
                 .font(.title2)
-            Text("oder oben rechts „Datei öffnen“ bzw. „Fotos-Mediathek“ wählen")
+            Text("oder oben rechts „Datei öffnen“ bzw. „Fotos-Mediathek“ wählen.\nFür runde Lampen gern mehrere Fotos – sie werden nebeneinander rundum gelegt.")
+                .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -78,6 +83,7 @@ private struct DropPlaceholder: View {
 private struct PhotoCropView: View {
     @Bindable var model: AppModel
     let image: CGImage
+    let crop: CropSettings
     @State private var dragStart: CropSettings?
 
     var body: some View {
@@ -106,7 +112,7 @@ private struct PhotoCropView: View {
             .gesture(
                 DragGesture()
                     .onChanged { drag in
-                        if dragStart == nil { dragStart = model.settings.crop }
+                        if dragStart == nil { dragStart = crop }
                         guard let start = dragStart, fit.width > 0, fit.height > 0 else { return }
                         model.moveCrop(from: start,
                                        dx: drag.translation.width / fit.width,
@@ -129,9 +135,10 @@ private struct PhotoCropView: View {
 /// Simulierter Blick auf die beleuchtete Lithophanie.
 private struct BacklitView: View {
     let image: CGImage?
+    var caption: String?
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .bottom) {
             Color.black.opacity(0.85)
             if let image {
                 Image(decorative: image, scale: 1)
@@ -141,6 +148,13 @@ private struct BacklitView: View {
                     .colorMultiply(Color(red: 1.0, green: 0.9, blue: 0.75)) // warmweißes Licht
                     .shadow(color: .orange.opacity(0.35), radius: 24)
                     .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if let caption {
+                Text(caption)
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .padding(.bottom, 8)
             }
         }
     }
@@ -151,10 +165,17 @@ private struct StatusBar: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            if model.sourceImage != nil {
+            if !model.photos.isEmpty {
                 let s = model.settings
-                Text("\(format(s.widthMM)) × \(format(s.heightMM)) mm, \(format(s.minThicknessMM, 1))–\(format(s.totalThicknessMM, 1)) mm dick")
-                Text(s.orientation.displayName)
+                let size = s.printSizeMM
+                switch s.shape {
+                case .flat:
+                    Text("\(format(s.widthMM)) × \(format(s.heightMM)) mm, \(format(s.minThicknessMM, 1))–\(format(s.totalThicknessMM, 1)) mm dick")
+                    Text(s.orientation.displayName)
+                case .cylinder:
+                    Text("Ø \(format(size.x)) mm außen, Ø \(format(s.cylinder.innerDiameterMM, 1)) mm innen, \(format(size.z)) mm hoch")
+                    Text("\(model.photos.count) Foto\(model.photos.count == 1 ? "" : "s") rundum")
+                }
             }
             Spacer()
             if model.isExporting {

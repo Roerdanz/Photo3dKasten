@@ -148,6 +148,106 @@ final class FlatLithophaneTests: XCTestCase {
     }
 }
 
+final class CylinderTests: XCTestCase {
+    private func cylinderSettings() -> LithophaneSettings {
+        var s = LithophaneSettings()
+        s.shape = .cylinder
+        s.cylinder.baseDiameterMM = 60
+        s.cylinder.clearanceMM = 0
+        s.cylinder.heightMM = 40
+        s.resolutionMM = 1
+        return s
+    }
+
+    func testLayoutSplitsCircumference() {
+        let s = cylinderSettings()
+        let canvas = LithophaneLayout.canvas(for: s)
+        XCTAssertTrue(canvas.wraps)
+        XCTAssertEqual(canvas.width, 2 * Double.pi * 33, accuracy: 1e-9)
+        let regions = LithophaneLayout.regions(for: s, photoCount: 3)
+        XCTAssertEqual(regions.count, 3)
+        XCTAssertEqual(regions[0].x, 1, accuracy: 1e-9)                       // halber Steg
+        XCTAssertEqual(regions[1].x - regions[0].x, canvas.width / 3, accuracy: 1e-9)
+        XCTAssertEqual(regions[0].y, 3)                                        // Rand oben
+        XCTAssertEqual(regions[0].height, 40 - 3 - 6)                          // minus Rand unten
+    }
+
+    func testUniformCylinderVolume() {
+        var s = cylinderSettings()
+        s.minThicknessMM = 1
+        s.maxThicknessMM = 2
+        s.borderThicknessMM = 2
+        // schwarzes Foto → überall max. Dicke = Randdicke
+        let photo = PhotoInput(image: GrayImage(width: 8, height: 8, fill: 0))
+        let map = LithophaneBuilder.heightMap(photos: [photo], settings: s)
+        XCTAssertTrue(map.wraps)
+        let mesh = LithophaneBuilder.mesh(from: map, settings: s)
+        XCTAssertTrue(mesh.isWatertight)
+        let expected = Double.pi * (32 * 32 - 30 * 30) * 40
+        XCTAssertEqual(mesh.signedVolume, expected, accuracy: expected * 0.01)
+        let size = mesh.size
+        XCTAssertEqual(size.z, 40, accuracy: 1e-3)
+        XCTAssertEqual(size.x, 64, accuracy: 0.05)
+        XCTAssertEqual(mesh.bounds.min.z, 0, accuracy: 1e-4)
+    }
+
+    func testMultiPhotoCylinderIsWatertight() {
+        var s = cylinderSettings()
+        s.smoothingMM = 0.5
+        var px = [Float]()
+        for y in 0..<20 { for x in 0..<30 { px.append(Float((x + y) % 7) / 6) } }
+        let img = GrayImage(width: 30, height: 20, pixels: px)
+        let photos = [PhotoInput(image: img), PhotoInput(image: img.mirroredHorizontally()),
+                      PhotoInput(image: img, crop: CropSettings(zoom: 2))]
+        let mesh = LithophaneBuilder.build(photos: photos, settings: s)
+        XCTAssertTrue(mesh.isWatertight)
+        XCTAssertGreaterThan(mesh.signedVolume, 0)
+    }
+
+    func testSeamIsBehindAndImageCenterInFront() {
+        var s = cylinderSettings()
+        s.cylinder.ribWidthMM = 0
+        s.cylinder.rimTopMM = 0
+        s.cylinder.rimBottomMM = 0
+        // links schwarz (dick), rechts weiß (dünn)
+        var px = [Float]()
+        for _ in 0..<10 { for x in 0..<20 { px.append(x < 10 ? 0 : 1) } }
+        let map = LithophaneBuilder.heightMap(photos: [PhotoInput(image: GrayImage(width: 20, height: 10, pixels: px))],
+                                              settings: s)
+        let mesh = CylinderLithophaneBuilder.mesh(from: map, innerRadiusMM: 30)
+        // Spalte n/4 = linke Bildhälfte liegt bei Winkel 180° (−X); von vorne (−Y) gesehen links → seitenrichtig
+        let left = mesh.vertices[map.columns / 4 + 5 * map.columns]
+        let right = mesh.vertices[3 * map.columns / 4 + 5 * map.columns]
+        XCTAssertLessThan(left.x, 0)
+        XCTAssertGreaterThan(right.x, 0)
+        XCTAssertGreaterThan(-left.x, right.x)   // links dicker als rechts
+        let seam = mesh.vertices[5 * map.columns]
+        XCTAssertGreaterThan(seam.y, 0)          // Naht hinten
+    }
+
+    func testCylinderValidation() {
+        var s = cylinderSettings()
+        XCTAssertFalse(LithophaneValidator.check(s).contains { $0.severity == .error })
+        s.cylinder.baseDiameterMM = 220
+        XCTAssertTrue(LithophaneValidator.check(s).contains { $0.severity == .error })
+        s = cylinderSettings()
+        s.cylinder.heightMM = 230
+        XCTAssertTrue(LithophaneValidator.check(s).contains { $0.severity == .error })
+    }
+
+    func testFlatUsesOnlyFirstPhoto() {
+        var s = LithophaneSettings()
+        s.widthMM = 20
+        s.heightMM = 10
+        s.resolutionMM = 1
+        s.borderWidthMM = 0
+        let white = PhotoInput(image: GrayImage(width: 4, height: 4, fill: 1))
+        let black = PhotoInput(image: GrayImage(width: 4, height: 4, fill: 0))
+        let map = LithophaneBuilder.heightMap(photos: [white, black], settings: s)
+        XCTAssertEqual(map[10, 5], 0.8, accuracy: 1e-5)
+    }
+}
+
 final class ValidationTests: XCTestCase {
     func testTooTallUprightIsError() {
         var s = LithophaneSettings()

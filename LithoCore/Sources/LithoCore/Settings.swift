@@ -119,6 +119,60 @@ public struct FilamentPreset: Codable, Sendable, Equatable, Identifiable, Hashab
     }
 }
 
+// MARK: - Form
+
+public enum LithophaneShape: String, Codable, Sendable, CaseIterable, Identifiable {
+    /// Flaches Bild
+    case flat
+    /// Runder Lampenschirm (Zylindermantel), Relief außen, glatte Innenwand
+    case cylinder
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .flat: return "Flaches Bild"
+        case .cylinder: return "Lampenschirm rund"
+        }
+    }
+}
+
+/// Maße eines runden Lampenschirms, der auf einen vorhandenen Sockel gesteckt wird.
+public struct CylinderSettings: Codable, Sendable, Equatable {
+    /// Außendurchmesser des Sockels bzw. Steckrings, auf den der Schirm gesteckt wird.
+    public var baseDiameterMM: Double = 80
+    /// Spiel, damit der Schirm leicht aufgesteckt werden kann.
+    public var clearanceMM: Double = 0.4
+    /// Gesamthöhe des Schirms
+    public var heightMM: Double = 120
+    /// Massiver Rand oben (Stabilität)
+    public var rimTopMM: Double = 3
+    /// Massiver Rand unten (Steckrand, sitzt auf dem Sockel)
+    public var rimBottomMM: Double = 6
+    /// Senkrechter Steg zwischen den Fotos bzw. an der Naht
+    public var ribWidthMM: Double = 2
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = CylinderSettings()
+        baseDiameterMM = try c.decodeIfPresent(Double.self, forKey: .baseDiameterMM) ?? d.baseDiameterMM
+        clearanceMM = try c.decodeIfPresent(Double.self, forKey: .clearanceMM) ?? d.clearanceMM
+        heightMM = try c.decodeIfPresent(Double.self, forKey: .heightMM) ?? d.heightMM
+        rimTopMM = try c.decodeIfPresent(Double.self, forKey: .rimTopMM) ?? d.rimTopMM
+        rimBottomMM = try c.decodeIfPresent(Double.self, forKey: .rimBottomMM) ?? d.rimBottomMM
+        ribWidthMM = try c.decodeIfPresent(Double.self, forKey: .ribWidthMM) ?? d.ribWidthMM
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case baseDiameterMM, clearanceMM, heightMM, rimTopMM, rimBottomMM, ribWidthMM
+    }
+
+    public var innerDiameterMM: Double { baseDiameterMM + clearanceMM }
+    public var innerRadiusMM: Double { innerDiameterMM / 2 }
+}
+
 // MARK: - Einstellungen einer Lithophanie
 
 /// Alle Einstellungen für eine flache Lithophanie. `Codable`, damit sie als Vorlage gespeichert werden können.
@@ -144,11 +198,16 @@ public struct LithophaneSettings: Codable, Sendable, Equatable {
     public var orientation: PrintOrientation = .upright
     public var filamentID: String = FilamentPreset.whitePLA.id
 
+    // Form
+    public var shape: LithophaneShape = .flat
+    public var cylinder = CylinderSettings()
+
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case widthMM, heightMM, minThicknessMM, maxThicknessMM, borderWidthMM, crop
         case tone, smoothingMM, resolutionMM, mirror, borderThicknessMM, orientation, filamentID
+        case shape, cylinder
     }
 
     /// Fehlende Felder (z. B. aus Vorlagen älterer Versionen) bekommen Standardwerte.
@@ -168,6 +227,22 @@ public struct LithophaneSettings: Codable, Sendable, Equatable {
         borderThicknessMM = try c.decodeIfPresent(Double.self, forKey: .borderThicknessMM)
         orientation = try c.decodeIfPresent(PrintOrientation.self, forKey: .orientation) ?? d.orientation
         filamentID = try c.decodeIfPresent(String.self, forKey: .filamentID) ?? d.filamentID
+        shape = try c.decodeIfPresent(LithophaneShape.self, forKey: .shape) ?? d.shape
+        cylinder = try c.decodeIfPresent(CylinderSettings.self, forKey: .cylinder) ?? d.cylinder
+    }
+
+    /// Außenmaße des fertigen Teils in mm (Breite, Tiefe, Höhe), wie es gedruckt wird.
+    public var printSizeMM: (x: Double, y: Double, z: Double) {
+        switch shape {
+        case .flat:
+            switch orientation {
+            case .upright: return (widthMM, totalThicknessMM, heightMM)
+            case .flat: return (widthMM, heightMM, totalThicknessMM)
+            }
+        case .cylinder:
+            let d = cylinder.innerDiameterMM + 2 * totalThicknessMM
+            return (d, d, cylinder.heightMM)
+        }
     }
 
     public var filament: FilamentPreset { FilamentPreset.preset(id: filamentID) }
@@ -181,7 +256,12 @@ public struct LithophaneSettings: Codable, Sendable, Equatable {
 
     /// Größte Dicke des Teils.
     public var totalThicknessMM: Double {
-        max(maxThicknessMM, borderWidthMM > 0 ? effectiveBorderThicknessMM : 0)
+        switch shape {
+        case .flat:
+            return max(maxThicknessMM, borderWidthMM > 0 ? effectiveBorderThicknessMM : 0)
+        case .cylinder:
+            return max(maxThicknessMM, effectiveBorderThicknessMM)
+        }
     }
 
     /// Übernimmt die Dicken eines Filaments.

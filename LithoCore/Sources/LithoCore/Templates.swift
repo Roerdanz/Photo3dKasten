@@ -13,7 +13,7 @@ public struct LithoTemplate: Codable, Sendable, Equatable, Identifiable {
         self.settings = settings
     }
 
-    /// Mitgelieferte Größen für flache Bilder (Breite × Höhe in mm, inklusive Rahmen).
+    /// Mitgelieferte Vorlagen: flache Bilder (Breite × Höhe inkl. Rahmen) und runde Lampen (Sockel-Ø, Höhe).
     public static let builtIn: [LithoTemplate] = ([
         ("Klein 80 × 60", 80, 60),
         ("Postkarte 150 × 100", 150, 100),
@@ -27,20 +27,42 @@ public struct LithoTemplate: Codable, Sendable, Equatable, Identifiable {
         s.heightMM = h
         return LithoTemplate(id: UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", Int(w * 1000 + h)))!,
                              name: name, settings: s)
+    } + ([
+        ("Lampe rund 12 cm (Sockel Ø 80)", 80, 120),
+        ("Lampe rund 15 cm (Sockel Ø 100)", 100, 150),
+        ("Windlicht rund 9 cm (Sockel Ø 70)", 70, 90),
+    ] as [(String, Double, Double)]).map { name, base, height in
+        var s = LithophaneSettings()
+        s.shape = .cylinder
+        s.cylinder.baseDiameterMM = base
+        s.cylinder.heightMM = height
+        return LithoTemplate(id: UUID(uuidString: String(format: "00000000-0000-0000-0001-%012d", Int(base * 1000 + height)))!,
+                             name: name, settings: s)
     }
 }
 
-/// Bequeme Exportfunktionen für eine einzelne Lithophanie.
+/// Bequeme Exportfunktionen.
 public enum LithophaneExport {
-    public static func stl(image: GrayImage, settings: LithophaneSettings, name: String) -> Data {
-        STLWriter.data(for: FlatLithophaneBuilder.build(from: image, settings: settings), name: name)
+    public static func stl(photos: [PhotoInput], settings: LithophaneSettings, name: String) -> Data {
+        STLWriter.data(for: LithophaneBuilder.build(photos: photos, settings: settings), name: name)
     }
 
+    public static func threeMF(photos: [PhotoInput], settings: LithophaneSettings, name: String,
+                               printer: PrinterProfile = .mk4) -> Data {
+        let mesh = LithophaneBuilder.build(photos: photos, settings: settings)
+        let object = PrintObject(name: name, mesh: mesh, slicerSettings: PrusaSlicerSettings.lithophane(for: settings))
+        return ThreeMFWriter.data(objects: [object], printer: printer, title: name)
+    }
+
+    /// Flache Lithophanie aus einem Foto (Ausschnitt aus `settings.crop`).
+    public static func stl(image: GrayImage, settings: LithophaneSettings, name: String) -> Data {
+        stl(photos: [PhotoInput(image: image, crop: settings.crop)], settings: settings, name: name)
+    }
+
+    /// Flache Lithophanie aus einem Foto (Ausschnitt aus `settings.crop`).
     public static func threeMF(image: GrayImage, settings: LithophaneSettings, name: String,
                                printer: PrinterProfile = .mk4) -> Data {
-        let mesh = FlatLithophaneBuilder.build(from: image, settings: settings)
-        let object = PrintObject(name: name, mesh: mesh,
-                                 slicerSettings: PrusaSlicerSettings.lithophane(orientation: settings.orientation))
-        return ThreeMFWriter.data(objects: [object], printer: printer, title: name)
+        threeMF(photos: [PhotoInput(image: image, crop: settings.crop)], settings: settings, name: name,
+                printer: printer)
     }
 }
