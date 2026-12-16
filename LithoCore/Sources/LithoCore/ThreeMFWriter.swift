@@ -22,6 +22,23 @@ public struct PrintObject: Sendable {
 /// Empfohlene PrusaSlicer-Einstellungen für Lithophanien. Sie werden als Objekteinstellungen
 /// gespeichert, Drucker-, Filament- und Druckprofil in PrusaSlicer bleiben unberührt.
 public enum PrusaSlicerSettings {
+    /// Passende Objekteinstellungen für Form und Ausrichtung.
+    public static func lithophane(for s: LithophaneSettings) -> [(key: String, value: String)] {
+        switch s.shape {
+        case .flat:
+            return lithophane(orientation: s.orientation)
+        case .cylinder:
+            let size = s.printSizeMM
+            let slender = size.z / max(1, size.x) > 3
+            return [
+                ("fill_density", "100%"),
+                ("layer_height", "0.1"),
+                ("brim_type", slender ? "outer_only" : "no_brim"),
+                ("brim_width", slender ? "5" : "0"),
+            ]
+        }
+    }
+
     public static func lithophane(orientation: PrintOrientation) -> [(key: String, value: String)] {
         var settings: [(key: String, value: String)] = [
             ("fill_density", "100%"),
