@@ -84,7 +84,7 @@ LithoCore/                Rechenkern als Swift-Paket, ohne Apple-Oberflächen-Fr
   Tests/                  automatische Tests (`swift test --package-path LithoCore`)
 ```
 
-GitHub Actions baut bei jedem Pull Request App und Tests auf einem Mac.
+GitHub Actions baut bei jedem Pull Request App und Tests auf einem Mac und testet den Rechenkern zusätzlich unter Linux. `LithoCore` nutzt bewusst nur Foundation (kein AppKit, SceneKit o. Ä.), damit eine spätere Windows-App denselben Kern verwenden kann.
 
 ## Fahrplan
 
@@ -95,6 +95,7 @@ GitHub Actions baut bei jedem Pull Request App und Tests auf einem Mac.
 | 3 | Quadermantel mit einem Foto pro Seite, als Stück oder als Steckplatten |
 | 4 | Generierter Sockel und Deckel mit Kabeldurchführung; Lichtquellen LED-Teelicht (Ø 38 mm), USB-LED-Streifen, E14/E27 mit Mindestabstand und Wärmehinweis für PLA |
 | 5 | Serienmodus: Stapelverarbeitung mehrerer Fotos mit einer Vorlage, mehrere Objekte pro 3MF |
+| danach | Windows-App mit demselben Rechenkern |
 | später | Farb-Lithophanie (CMYK-Schichten) für die MMU3; Druckaufträge direkt über PrusaLink / Prusa Connect |
 
 Die Architektur ist darauf vorbereitet: Dickenkarte und Netzaufbau sind getrennt (Zylinder und Quader bekommen eigene Netz-Bauer), der 3MF-Schreiber kann mehrere Objekte mit eigenen Einstellungen aufnehmen, und Druckerprofile sind eigene Typen.
