@@ -199,12 +199,23 @@ public enum LithophaneBuilder {
     /// Alle Teile als Druckobjekte, auf dem Druckbett angeordnet.
     public static func printObjects(photos: [PhotoInput], settings s: LithophaneSettings, name: String,
                                     printer: PrinterProfile = .mk4, resolutionMM: Double? = nil) -> [PrintObject] {
+        var objects: [PrintObject]
         if s.shape == .box {
-            return BoxLithophaneBuilder.printObjects(photos: photos, settings: s, name: name, printer: printer,
-                                                     resolutionMM: resolutionMM ?? s.resolutionMM)
+            objects = BoxLithophaneBuilder.printObjects(photos: photos, settings: s, name: name, printer: printer,
+                                                        resolutionMM: resolutionMM ?? s.resolutionMM)
+        } else {
+            var mesh = self.mesh(from: heightMap(photos: photos, settings: s, resolutionMM: resolutionMM), settings: s)
+            if s.shape == .cylinder { mesh = mesh.centeredOnBed() }
+            objects = [PrintObject(name: name, mesh: mesh, slicerSettings: PrusaSlicerSettings.lithophane(for: s))]
         }
-        let mesh = self.mesh(from: heightMap(photos: photos, settings: s, resolutionMM: resolutionMM), settings: s)
-        return [PrintObject(name: name, mesh: mesh, slicerSettings: PrusaSlicerSettings.lithophane(for: s))]
+        let parts = LampPartsBuilder.printObjects(s, name: name)
+        if !parts.isEmpty {
+            objects += parts
+            let placements = BedPacking.pack(objects.map { (Double($0.mesh.size.x), Double($0.mesh.size.y)) },
+                                             printer: printer)
+            for (i, p) in placements.positions.enumerated() { objects[i].position = p }
+        }
+        return objects
     }
 
     /// Alle Teile als ein Netz in Druckanordnung (für STL).
@@ -232,12 +243,14 @@ public enum LithophaneBuilder {
             return FlatLithophaneBuilder.mesh(from: map).centeredOnBed()
         case .cylinder:
             let map = heightMap(photos: photos, settings: s, resolutionMM: resolutionMM)
-            let height = Float(s.cylinder.heightMM)
-            return CylinderLithophaneBuilder.mesh(from: map, innerRadiusMM: s.cylinder.innerRadiusMM)
+            let height = Float(LampPartsBuilder.assembledHeight(s))
+            let shade = CylinderLithophaneBuilder.mesh(from: map, innerRadiusMM: s.cylinder.innerRadiusMM)
+            return LampPartsBuilder.assembled(shade: shade, settings: s)
                 .mapped { Vec3($0.x, $0.z - height / 2, -$0.y) }
         case .box:
-            let height = Float(s.box.heightMM)
-            return BoxLithophaneBuilder.assembledMesh(photos: photos, settings: s, resolutionMM: resolutionMM)
+            let height = Float(LampPartsBuilder.assembledHeight(s))
+            let shade = BoxLithophaneBuilder.assembledMesh(photos: photos, settings: s, resolutionMM: resolutionMM)
+            return LampPartsBuilder.assembled(shade: shade, settings: s)
                 .mapped { Vec3($0.x, $0.z - height / 2, -$0.y) }
         }
     }

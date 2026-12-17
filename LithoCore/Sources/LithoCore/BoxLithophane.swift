@@ -214,18 +214,21 @@ public enum BoxLithophaneBuilder {
 /// Ordnet Teile zeilenweise auf dem Druckbett an.
 public enum BedPacking {
     public static func pack(_ footprints: [(Double, Double)], printer: PrinterProfile,
-                            gap: Double = 14) -> (positions: [(x: Double, y: Double)], fits: Bool) {
+                            gap: Double = 8) -> (positions: [(x: Double, y: Double)], fits: Bool) {
         let margin = 8.0
         var x = margin, y = margin, rowDepth = 0.0
-        var positions = [(x: Double, y: Double)]()
+        var positions = [(x: Double, y: Double)](repeating: (0, 0), count: footprints.count)
         var fits = true
-        for (w, d) in footprints {
+        // Tiefste Teile zuerst, damit die Reihen gut gefüllt werden; Reihenfolge der Ausgabe bleibt.
+        let order = footprints.indices.sorted { footprints[$0].1 > footprints[$1].1 }
+        for i in order {
+            let (w, d) = footprints[i]
             if x + w > printer.bedX - margin && x > margin {
                 x = margin
                 y += rowDepth + gap
                 rowDepth = 0
             }
-            positions.append((x + w / 2, y + d / 2))
+            positions[i] = (x + w / 2, y + d / 2)
             if x + w > printer.bedX - margin || y + d > printer.bedY - margin { fits = false }
             x += w + gap
             rowDepth = max(rowDepth, d)

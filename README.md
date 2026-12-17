@@ -2,16 +2,24 @@
 
 Native macOS-App, die aus Fotos **Lithophanien** für den 3D-Druck erzeugt: dunkle Bildstellen werden dick, helle dünn. Gegen das Licht gehalten erscheint das Foto. Ausgelegt auf Prusa MK4 / MK4S + MMU3 und PrusaSlicer.
 
-## Stand: Etappe 3 – flaches Bild, runde und eckige Lampenschirme
+## Stand: Etappe 4 – flaches Bild, Lampenschirme mit Sockel, Deckel und Licht
 
-**Eckiger Lampenschirm** (neu in Etappe 3)
+**Sockel, Deckel und Lichtquelle** (neu in Etappe 4, für runde und eckige Lampen)
+- Lichtquelle wählbar: **LED-Teelicht** (Ø 38 mm, Standard), **USB-LED** (Streifen oder Puck), Fassung **E14** oder **E27**
+- **Sockel erzeugen:** Fußplatte mit Steckring für den Schirm (bei Steckplatten eine Randleiste außen), Mulde fürs Teelicht bzw. Säule für die USB-LED bzw. Loch für das M10-Gewinderohr der Fassung mit Aussparung für die Mutter; Kabelkanal nach hinten
+- Unter „Erweitert: Maße der Lichtquelle“ lassen sich Durchmesser und Höhe des Leuchtmittels, Mulde, Säule und Loch an die gekaufte Lichtquelle anpassen
+- **Deckel erzeugen:** Platte mit Lüftungsloch (Größe einstellbar, 0 = geschlossen) und Steckring nach innen
+- Sockel und Deckel kommen mit in die 3MF, auf dem Bett angeordnet, mit eigenen Einstellungen (25 % Infill, 0,2 mm Schichten); die 3D-Vorschau zeigt die zusammengebaute Lampe
+- Prüfung: passt das Leuchtmittel hinein, genug Abstand zum Schirm (mind. 3 mm, bei Netzspannung 12 mm), ragt es oben heraus, Sicherheitshinweis für E14/E27 und Tipp PETG statt PLA
+
+**Eckiger Lampenschirm**
 - Quadermantel mit einem Foto pro Seite (vorne, rechts, hinten, links; weniger Fotos werden wiederholt)
 - Bauart **Ein Stück**: geschlossener Schirm mit massiven Ecken, Relief außen, glatte Innenseite zum Aufstecken auf einen Sockel
 - Bauart **Steckplatten**: vier flache Platten plus vier Eckpfosten mit Nuten; die Platten werden von oben eingeschoben. Die 3MF enthält alle acht Teile auf dem Bett angeordnet, mit passenden Einstellungen je Teil (Platten 100 % Infill, Pfosten 30 %)
 - Vorlagen „Lampe eckig 12 cm“ und „Lampe eckig Steckplatten 10 × 10 × 15 cm“
 
 **Runder Lampenschirm**
-- Zylindermantel mit Relief außen und glatter Innenwand, wird auf einen vorhandenen Sockel gesteckt
+- Zylindermantel mit Relief außen und glatter Innenwand, wird auf einen vorhandenen oder den generierten Sockel gesteckt
 - Ein Foto rundum oder mehrere Fotos nebeneinander (Reihenfolge änderbar, Ausschnitt sowie Helligkeit, Kontrast und Gamma pro Foto), dazwischen ein schmaler Steg; die Naht liegt hinten
 - Maße: Sockel-Durchmesser (plus 0,4 mm Spiel), Höhe, Rand oben, Steckrand unten
 - Vorlagen „Lampe rund 12 cm“, „Lampe rund 15 cm“, „Windlicht rund 9 cm“
@@ -65,8 +73,9 @@ Tipps:
 
 1. Oben links die Form wählen: „Flaches Bild“, „Lampe rund“ oder „Lampe eckig“.
 2. Foto(s) ins Fenster ziehen. Links Größe, Dicke und Rand einstellen. In der Ansicht **„Foto & Ausschnitt“** den hellen Rahmen mit der Maus verschieben, Zoom links.
-3. In **„Im Licht“** prüfen (bei Lampen abgewickelt), im **3D-Modell** zusammengebaut drehen, wie es beleuchtet aussehen wird.
-4. **Exportieren → 3MF** (⌘E). Ist PrusaSlicer installiert, öffnet sich die Datei direkt darin.
+3. Bei Lampen unter **„Sockel & Licht“** die Lichtquelle wählen und bei Bedarf Sockel und Deckel einschalten.
+4. In **„Im Licht“** prüfen (bei Lampen abgewickelt), im **3D-Modell** zusammengebaut drehen, wie es beleuchtet aussehen wird.
+5. **Exportieren → 3MF** (⌘E). Ist PrusaSlicer installiert, öffnet sich die Datei direkt darin.
 
 Drucktipps: stehend drucken liefert die feinsten Details (Brim ist schon gesetzt), weißes PLA, 100 % Infill. Für ein neues Filament lohnt ein kleiner Testdruck (Vorlage „Klein 80 × 60“), danach Min./Max.-Dicke anpassen.
 
@@ -82,7 +91,8 @@ LithoCore/                Rechenkern als Swift-Paket, ohne Apple-Oberflächen-Fr
     FlatLithophane.swift    Layout, Fotos → Dickenkarte, flaches 3D-Netz
     CylinderLithophane.swift  Röhren-Netz (rund und eckig), Zylindermantel
     BoxLithophane.swift     Quader: Seiten, ein Stück, Steckplatten, Anordnung auf dem Bett
-    Extrusion.swift         Körper aus 2D-Umrissen (Eckpfosten, später Sockel/Deckel)
+    Extrusion.swift         Körper aus 2D-Umrissen (Eckpfosten, Platten, Ringe)
+    Lamp.swift              Lichtquellen, Sockel, Deckel, Prüfung von Licht und Abstand
     Mesh.swift              Dreiecksnetz, Prüfungen (dicht, Volumen)
     Validation.swift        Hinweise zu Druckraum und Dicken
     STLWriter.swift         binäre STL
@@ -101,7 +111,7 @@ GitHub Actions baut bei jedem Pull Request App und Tests auf einem Mac und teste
 | 1 ✅ | Flache Lithophanie, Vorschau, STL/3MF-Export, Vorlagen |
 | 2 ✅ | Lampenschirm als Zylindermantel (ein oder mehrere Fotos rundum), einteilig zum Aufstecken |
 | 3 ✅ | Quadermantel mit einem Foto pro Seite, als Stück oder als Steckplatten |
-| 4 | Generierter Sockel und Deckel mit Kabeldurchführung; Lichtquellen LED-Teelicht (Ø 38 mm), USB-LED-Streifen, E14/E27 mit Mindestabstand und Wärmehinweis für PLA |
+| 4 ✅ | Generierter Sockel und Deckel mit Kabeldurchführung; Lichtquellen LED-Teelicht (Ø 38 mm), USB-LED-Streifen, E14/E27 mit Mindestabstand und Wärmehinweis für PLA |
 | 5 | Serienmodus: Stapelverarbeitung mehrerer Fotos mit einer Vorlage, mehrere Objekte pro 3MF |
 | danach | Windows-App mit demselben Rechenkern |
 | später | Farb-Lithophanie (CMYK-Schichten) für die MMU3; Druckaufträge direkt über PrusaLink / Prusa Connect |

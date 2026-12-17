@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsPanel: View {
     @Bindable var model: AppModel
     @State private var showAdvanced = false
+    @State private var showLightDimensions = false
     @State private var newTemplateName = ""
 
     var body: some View {
@@ -14,6 +15,7 @@ struct SettingsPanel: View {
             photoToneSection
             templateSection
             sizeSection
+            lampSection
             thicknessSection
             cropSection
             printSection
@@ -208,6 +210,86 @@ struct SettingsPanel: View {
                 }
             }
         }
+    }
+
+    // MARK: Sockel & Licht
+
+    @ViewBuilder
+    private var lampSection: some View {
+        if model.settings.shape != .flat {
+            Section {
+                Picker("Lichtquelle", selection: Binding(
+                    get: { model.settings.lamp.lightSource },
+                    set: { light in
+                        guard light != model.settings.lamp.lightSource else { return }
+                        model.settings.lamp.lightSource = light
+                        model.settings.lamp.resetDimensions() // eigene Maße gelten nur für die alte Lichtquelle
+                    })) {
+                    ForEach(LightSource.allCases) { light in
+                        Text(light.displayName).tag(light)
+                    }
+                }
+                Toggle("Sockel erzeugen", isOn: $model.settings.lamp.generateBase)
+                Toggle("Deckel erzeugen", isOn: $model.settings.lamp.generateLid)
+                if model.settings.lamp.generateLid {
+                    NumberRow(title: "Lüftungsloch im Deckel", value: $model.settings.lamp.ventDiameterMM,
+                              range: 0...60, step: 5, unit: "mm")
+                }
+                DisclosureGroup("Erweitert: Maße der Lichtquelle", isExpanded: $showLightDimensions) {
+                    lightDimensionRows
+                }
+            } header: {
+                Text("Sockel & Licht")
+            } footer: {
+                Text(lampFooter)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var lightDimensionRows: some View {
+        let light = model.settings.lamp.lightSource
+        NumberRow(title: "Leuchtmittel Ø", value: $model.settings.lamp.bulbDiameterMM, range: 10...120, step: 1,
+                  unit: "mm", fractionDigits: 1)
+        NumberRow(title: "Leuchtmittel Höhe", value: $model.settings.lamp.bulbHeightMM, range: 5...250, step: 1,
+                  unit: "mm")
+        switch light {
+        case .ledTealight:
+            NumberRow(title: "Mulde innen Ø", value: $model.settings.lamp.holderDiameterMM, range: 10...120,
+                      step: 0.5, unit: "mm", fractionDigits: 1)
+        case .usbLED:
+            NumberRow(title: "Säule Ø", value: $model.settings.lamp.holderDiameterMM, range: 12...80, step: 1,
+                      unit: "mm", fractionDigits: 1)
+            NumberRow(title: "Kabelloch Ø", value: $model.settings.lamp.holeDiameterMM, range: 4...30, step: 0.5,
+                      unit: "mm", fractionDigits: 1)
+        case .e14, .e27:
+            NumberRow(title: "Loch für Gewinderohr Ø", value: $model.settings.lamp.holeDiameterMM, range: 4...30,
+                      step: 0.5, unit: "mm", fractionDigits: 1)
+        }
+        Button("Standardmaße") { model.settings.lamp.resetDimensions() }
+            .disabled(!model.settings.lamp.hasCustomDimensions)
+        Text("Mit dem Messschieber an der gekauften Lichtquelle messen. Für die Mulde 1 bis 2 mm mehr als das Teelicht nehmen.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private var lampFooter: String {
+        let lamp = model.settings.lamp
+        var text: String
+        switch lamp.lightSource {
+        case .ledTealight:
+            text = "Der Sockel hat eine Mulde für ein LED-Teelicht."
+        case .usbLED:
+            text = "Der Sockel hat eine Säule für LED-Streifen oder einen LED-Puck. Das Kabel läuft durch die Säule und einen Kanal unten im Sockel nach hinten."
+        case .e14, .e27:
+            text = "Die Fassung wird mit Gewinderohr (M10) und Mutter durch den Sockel geschraubt, das Kabel läuft durch einen Kanal nach hinten."
+        }
+        if lamp.generateBase || lamp.generateLid {
+            text += " Sockel und Deckel kommen mit in die Exportdatei, mit 25 % Füllung und 0,2 mm Schichten."
+        } else {
+            text += " Ohne eigenen Sockel wird der Schirm auf einen vorhandenen Sockel gesteckt."
+        }
+        return text
     }
 
     // MARK: Dicke
