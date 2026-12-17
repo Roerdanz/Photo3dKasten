@@ -271,13 +271,14 @@ public struct LithophaneSettings: Codable, Sendable, Equatable {
     public var shape: LithophaneShape = .flat
     public var cylinder = CylinderSettings()
     public var box = BoxSettings()
+    public var lamp = LampSettings()
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case widthMM, heightMM, minThicknessMM, maxThicknessMM, borderWidthMM, crop
         case tone, smoothingMM, resolutionMM, mirror, borderThicknessMM, orientation, filamentID
-        case shape, cylinder, box
+        case shape, cylinder, box, lamp
     }
 
     /// Fehlende Felder (z. B. aus Vorlagen älterer Versionen) bekommen Standardwerte.
@@ -300,6 +301,7 @@ public struct LithophaneSettings: Codable, Sendable, Equatable {
         shape = try c.decodeIfPresent(LithophaneShape.self, forKey: .shape) ?? d.shape
         cylinder = try c.decodeIfPresent(CylinderSettings.self, forKey: .cylinder) ?? d.cylinder
         box = try c.decodeIfPresent(BoxSettings.self, forKey: .box) ?? d.box
+        lamp = try c.decodeIfPresent(LampSettings.self, forKey: .lamp) ?? d.lamp
     }
 
     /// Außenmaße des fertigen Teils in mm (Breite, Tiefe, Höhe), wie es gedruckt wird.

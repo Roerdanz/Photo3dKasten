@@ -456,3 +456,150 @@ final class ExportTests: XCTestCase {
         XCTAssertTrue(text.contains("lastid=\"\(mesh.triangles.count - 1)\""))
     }
 }
+
+final class LampTests: XCTestCase {
+    typealias P = Extrusion.Point2
+
+    private func lampSettings(_ shape: LithophaneShape, _ light: LightSource,
+                              construction: BoxConstruction = .onePiece) -> LithophaneSettings {
+        var s = LithophaneSettings()
+        s.shape = shape
+        s.box.construction = construction
+        s.resolutionMM = 1
+        s.lamp.lightSource = light
+        s.lamp.generateBase = true
+        s.lamp.generateLid = true
+        return s
+    }
+
+    /// Prüft jede Teil-Schale eines Netzes einzeln (Sockel besteht aus mehreren Körpern).
+    private func assertShellsWatertight(_ mesh: Mesh, file: StaticString = #filePath, line: UInt = #line) {
+        // Teile über gemeinsame Eckpunkte gruppieren
+        var parent = Array(0..<mesh.vertices.count)
+        func find(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
+        for t in mesh.triangles {
+            let a = find(Int(t.a)), b = find(Int(t.b)), c = find(Int(t.c))
+            parent[b] = a; parent[find(c)] = a
+        }
+        var groups = [Int: [Triangle]]()
+        for t in mesh.triangles { groups[find(Int(t.a)), default: []].append(t) }
+        XCTAssertFalse(groups.isEmpty, file: file, line: line)
+        for (_, tris) in groups {
+            let shell = Mesh(vertices: mesh.vertices, triangles: tris)
+            XCTAssertTrue(shell.isWatertight, file: file, line: line)
+            XCTAssertGreaterThan(shell.signedVolume, 0, file: file, line: line)
+        }
+    }
+
+    func testAnnulusVolume() {
+        let ring = Extrusion.annulus(outer: Extrusion.rectangle(width: 10, depth: 10),
+                                     inner: Extrusion.rectangle(width: 6, depth: 6), bottom: 1, top: 3)
+        XCTAssertTrue(ring.isWatertight)
+        XCTAssertEqual(ring.signedVolume, (100 - 36) * 2, accuracy: 1e-3)
+    }
+
+    func testSlottedPlateVolume() {
+        for outline in [Extrusion.Outline.circle(radius: 40), .rect(width: 80, depth: 60)] {
+            let shape = Extrusion.slottedPlate(outline, holeRadius: 5, slotWidth: 4)
+            let plate = Extrusion.prism(shape, top: 4)
+            XCTAssertTrue(plate.isWatertight)
+            let full = Extrusion.signedArea(Extrusion.plate(outline))
+            let area = Extrusion.signedArea(shape)
+            XCTAssertLessThan(area, full - 70)          // Loch (≈ 78,5) fehlt
+            XCTAssertGreaterThan(area, full - 78.6 - 4 * 40)  // plus höchstens der Schlitz
+            XCTAssertEqual(plate.signedVolume, area * 4, accuracy: 0.5)
+        }
+    }
+
+    func testBaseAndLidForAllLightsAndShapes() {
+        for light in LightSource.allCases {
+            for (shape, construction) in [(LithophaneShape.cylinder, BoxConstruction.onePiece),
+                                          (.box, .onePiece), (.box, .panels)] {
+                let s = lampSettings(shape, light, construction: construction)
+                let base = LampPartsBuilder.base(s)!
+                let lid = LampPartsBuilder.lid(s)!
+                assertShellsWatertight(base)
+                assertShellsWatertight(lid)
+                XCTAssertEqual(Double(base.bounds.min.z), 0, accuracy: 1e-4)
+                // Sockel ist breiter als der Schirm
+                XCTAssertGreaterThan(Double(base.size.x), s.printSizeMM.x)
+            }
+        }
+        XCTAssertNil(LampPartsBuilder.base(LithophaneSettings()))
+    }
+
+    func testPlugFitsShade() {
+        let s = lampSettings(.cylinder, .ledTealight)
+        let base = LampPartsBuilder.base(s)!
+        // Steckring hat den Sockeldurchmesser, der Schirm innen Sockel + Spiel
+        let ringTop = base.vertices.filter { Double($0.z) > LampPartsBuilder.plateThicknessMM + 0.1 }
+        let maxR = ringTop.map { Double(($0.x * $0.x + $0.y * $0.y).squareRoot()) }.max()!
+        XCTAssertEqual(maxR, s.cylinder.baseDiameterMM / 2, accuracy: 0.01)
+        XCTAssertLessThan(maxR, s.cylinder.innerRadiusMM)
+        // Deckel-Steckring liegt innen im Schirm
+        let lid = LampPartsBuilder.lid(s)!
+        let lidRing = lid.vertices.filter { $0.z > 3.1 }
+        let lidR = lidRing.map { Double(($0.x * $0.x + $0.y * $0.y).squareRoot()) }.max()!
+        XCTAssertEqual(lidR, s.cylinder.innerRadiusMM - s.lamp.lidClearanceMM, accuracy: 0.01)
+    }
+
+    func testPrintObjectsIncludeParts() {
+        var s = lampSettings(.cylinder, .usbLED)
+        s.cylinder.heightMM = 60
+        let photo = PhotoInput(image: GrayImage(width: 8, height: 8, pixels: Array(repeating: 0.5, count: 64)))
+        let objects = LithophaneBuilder.printObjects(photos: [photo], settings: s, name: "Lampe")
+        XCTAssertEqual(objects.map(\.name), ["Lampe", "Lampe Sockel", "Lampe Deckel"])
+        XCTAssertTrue(objects.allSatisfy { $0.position != nil })
+        // keine Überschneidung auf dem Bett
+        let rects = objects.map { o -> (Double, Double, Double, Double) in
+            let p = o.position!, sz = o.mesh.size
+            return (p.x - Double(sz.x) / 2, p.y - Double(sz.y) / 2, p.x + Double(sz.x) / 2, p.y + Double(sz.y) / 2)
+        }
+        for i in 0..<rects.count { for j in (i + 1)..<rects.count {
+            let a = rects[i], b = rects[j]
+            XCTAssertTrue(a.2 <= b.0 || b.2 <= a.0 || a.3 <= b.1 || b.3 <= a.1)
+        } }
+        let panels = LithophaneBuilder.printObjects(photos: [photo], settings: lampSettings(.box, .ledTealight, construction: .panels),
+                                                    name: "Box", resolutionMM: 2)
+        XCTAssertEqual(panels.count, 10)
+        // Vorschau: Lampe ist um Sockel und Deckel höher
+        let preview = LithophaneBuilder.previewMesh(photos: [photo], settings: s, resolutionMM: 2)
+        XCTAssertEqual(Double(preview.size.y), 60 + LampPartsBuilder.plateThicknessMM + 3, accuracy: 0.01)
+    }
+
+    func testDefaultLampsFitOnOneBed() {
+        for template in LithoTemplate.builtIn where template.settings.shape != .flat {
+            var s = template.settings
+            s.lamp.generateBase = true
+            s.lamp.generateLid = true
+            let issues = LithophaneValidator.check(s)
+            XCTAssertFalse(issues.contains { $0.severity == .error }, template.name)
+        }
+        var s = lampSettings(.cylinder, .ledTealight)
+        s.cylinder.baseDiameterMM = 80
+        XCTAssertFalse(LithophaneValidator.check(s).contains { $0.message.contains("Druckplatte") })
+    }
+
+    func testLightValidation() {
+        var s = lampSettings(.cylinder, .e27)
+        s.cylinder.baseDiameterMM = 50
+        XCTAssertTrue(LithophaneValidator.check(s).contains { $0.severity == .error && $0.message.contains("passt nicht in den Schirm") })
+        s.cylinder.baseDiameterMM = 80
+        let issues = LithophaneValidator.check(s)
+        XCTAssertTrue(issues.contains { $0.message.contains("Abstand") })
+        XCTAssertTrue(issues.contains { $0.message.contains("Netzspannung") })
+        s = lampSettings(.cylinder, .ledTealight)
+        XCTAssertFalse(LithophaneValidator.check(s).contains { $0.severity != .info })
+    }
+
+    func testLampSettingsRoundTrip() throws {
+        var s = LithophaneSettings()
+        s.lamp.lightSource = .e14
+        s.lamp.generateBase = true
+        s.lamp.ventDiameterMM = 0
+        let data = try JSONEncoder().encode(s)
+        XCTAssertEqual(try JSONDecoder().decode(LithophaneSettings.self, from: data).lamp, s.lamp)
+        let old = try JSONDecoder().decode(LithophaneSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(old.lamp, LampSettings())
+    }
+}

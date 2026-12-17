@@ -28,6 +28,10 @@ public enum LithophaneValidator {
         case .box:
             checkBox(s, printer: printer, into: &issues)
         }
+        if s.shape != .flat {
+            LampPartsBuilder.check(s, into: &issues)
+            checkLampParts(s, printer: printer, into: &issues)
+        }
 
         // Dicken
         if s.minThicknessMM >= s.maxThicknessMM {
@@ -132,6 +136,27 @@ public enum LithophaneValidator {
             }
         }
         issues.append(.init(.info, "Nur LED-Licht verwenden (LED-Teelicht oder LED-Lampe). Echte Kerzen und Glühbirnen machen PLA weich."))
+    }
+
+    private static func checkLampParts(_ s: LithophaneSettings, printer: PrinterProfile, into issues: inout [ValidationIssue]) {
+        guard LampPartsBuilder.hasParts(s) else { return }
+        var footprints: [(Double, Double)]
+        if s.shape == .box && s.box.construction == .panels {
+            footprints = BoxLithophaneBuilder.panelFootprints(s)
+        } else {
+            let size = s.printSizeMM
+            footprints = [(size.x, size.y)]
+        }
+        for part in LampPartsBuilder.printObjects(s, name: "") {
+            let size = part.mesh.size
+            footprints.append((Double(size.x), Double(size.y)))
+            if Double(size.x) > printer.bedX - 4 || Double(size.y) > printer.bedY - 4 {
+                issues.append(.init(.error, "\(part.name) (\(mm(Double(size.x))) × \(mm(Double(size.y))) mm) passt nicht auf das Druckbett."))
+            }
+        }
+        if !BedPacking.pack(footprints, printer: printer).fits {
+            issues.append(.init(.info, "Schirm, Sockel und Deckel passen nicht zusammen auf eine Druckplatte. In PrusaSlicer einzelne Teile auf einen zweiten Druckauftrag verschieben."))
+        }
     }
 
     private static func checkCylinder(_ s: LithophaneSettings, printer: PrinterProfile, into issues: inout [ValidationIssue]) {

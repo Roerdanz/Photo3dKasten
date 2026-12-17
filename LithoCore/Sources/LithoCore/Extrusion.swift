@@ -80,4 +80,90 @@ public enum Extrusion {
         }
         return mesh
     }
+
+    /// Kreis als Umriss (gegen den Uhrzeigersinn, Start bei 0°).
+    public static func circle(radius: Double, segments: Int = 96, cx: Double = 0, cy: Double = 0) -> [Point2] {
+        (0..<segments).map { i in
+            let a = 2 * Double.pi * Double(i) / Double(segments)
+            return Point2(cx + radius * cos(a), cy + radius * sin(a))
+        }
+    }
+
+    /// Rechteck als Umriss (gegen den Uhrzeigersinn, Start unten links), mittig um den Ursprung.
+    public static func rectangle(width: Double, depth: Double) -> [Point2] {
+        let a = width / 2, b = depth / 2
+        return [Point2(-a, -b), Point2(a, -b), Point2(a, b), Point2(-a, b)]
+    }
+
+    /// Ring zwischen zwei Umrissen mit gleich vielen, einander zugeordneten Punkten (beide gegen den Uhrzeigersinn).
+    public static func annulus(outer: [Point2], inner: [Point2], bottom: Double = 0, top: Double) -> Mesh {
+        precondition(outer.count == inner.count && outer.count >= 3)
+        let n = outer.count
+        var mesh = Mesh()
+        for p in outer { mesh.vertices.append(Vec3(Float(p.x), Float(p.y), Float(bottom))) }
+        for p in outer { mesh.vertices.append(Vec3(Float(p.x), Float(p.y), Float(top))) }
+        for p in inner { mesh.vertices.append(Vec3(Float(p.x), Float(p.y), Float(bottom))) }
+        for p in inner { mesh.vertices.append(Vec3(Float(p.x), Float(p.y), Float(top))) }
+        func ob(_ i: Int) -> UInt32 { UInt32(i % n) }
+        func ot(_ i: Int) -> UInt32 { UInt32(n + i % n) }
+        func ib(_ i: Int) -> UInt32 { UInt32(2 * n + i % n) }
+        func it(_ i: Int) -> UInt32 { UInt32(3 * n + i % n) }
+        for i in 0..<n {
+            let j = i + 1
+            mesh.triangles.append(Triangle(ob(i), ob(j), ot(j)))   // außen
+            mesh.triangles.append(Triangle(ob(i), ot(j), ot(i)))
+            mesh.triangles.append(Triangle(ib(i), it(j), ib(j)))   // innen
+            mesh.triangles.append(Triangle(ib(i), it(i), it(j)))
+            mesh.triangles.append(Triangle(it(i), ot(i), ot(j)))   // oben
+            mesh.triangles.append(Triangle(it(i), ot(j), it(j)))
+            mesh.triangles.append(Triangle(ib(i), ob(j), ob(i)))   // unten
+            mesh.triangles.append(Triangle(ib(i), ib(j), ob(j)))
+        }
+        return mesh
+    }
+
+    /// Grundform einer Platte.
+    public enum Outline: Sendable, Equatable {
+        case circle(radius: Double)
+        case rect(width: Double, depth: Double)
+    }
+
+    /// Fußplatte mit Loch in der Mitte und Kabelschlitz nach hinten (+Y) bis zum Rand.
+    /// Ergibt einen C-förmigen Umriss ohne Loch, der sich normal extrudieren lässt.
+
+    public static func slottedPlate(_ outline: Outline, holeRadius: Double, slotWidth: Double,
+                                    segments: Int = 96) -> [Point2] {
+        let w = slotWidth / 2
+        precondition(holeRadius > w, "Das Loch muss breiter als der Schlitz sein")
+        var points = [Point2]()
+        switch outline {
+        case .circle(let r):
+            let yo = (r * r - w * w).squareRoot()
+            let start = atan2(yo, -w), end = atan2(yo, w) + 2 * Double.pi
+            for k in 0...segments {
+                let a = start + (end - start) * Double(k) / Double(segments)
+                points.append(Point2(r * cos(a), r * sin(a)))
+            }
+        case .rect(let width, let depth):
+            let a = width / 2, b = depth / 2
+            points += [Point2(-w, b), Point2(-a, b), Point2(-a, -b), Point2(a, -b), Point2(a, b), Point2(w, b)]
+        }
+        // Loch: vom rechten Schlitzrand im Uhrzeigersinn um die Unterseite zum linken Schlitzrand
+        let yc = (holeRadius * holeRadius - w * w).squareRoot()
+        let holeStart = atan2(yc, w), holeEnd = atan2(yc, -w) - 2 * Double.pi
+        let holeSegments = max(12, segments / 2)
+        for k in 0...holeSegments {
+            let a = holeStart + (holeEnd - holeStart) * Double(k) / Double(holeSegments)
+            points.append(Point2(holeRadius * cos(a), holeRadius * sin(a)))
+        }
+        return points
+    }
+
+    /// Volle Platte ohne Loch.
+    public static func plate(_ outline: Outline, segments: Int = 96) -> [Point2] {
+        switch outline {
+        case .circle(let r): return circle(radius: r, segments: segments)
+        case .rect(let w, let d): return rectangle(width: w, depth: d)
+        }
+    }
 }
