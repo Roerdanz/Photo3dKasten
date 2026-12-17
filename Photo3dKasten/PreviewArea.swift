@@ -173,7 +173,7 @@ private struct StatusBar: View {
     var body: some View {
         HStack(spacing: 16) {
             if !model.photos.isEmpty {
-                let s = model.settings
+                let s = model.effectiveSettings
                 let size = s.printSizeMM
                 switch s.shape {
                 case .flat:
@@ -181,14 +181,21 @@ private struct StatusBar: View {
                     Text(s.orientation.displayName)
                 case .cylinder:
                     Text("Ø \(format(size.x)) mm außen, Ø \(format(s.cylinder.innerDiameterMM, 1)) mm innen, \(format(size.z)) mm hoch")
-                    Text("\(model.photos.count) Foto\(model.photos.count == 1 ? "" : "s") rundum")
+                    Text(model.seriesMode ? "1 Foto rundum je Lampe" : "\(model.photos.count) Foto\(model.photos.count == 1 ? "" : "s") rundum")
                 case .box:
                     Text("\(format(size.x)) × \(format(size.y)) × \(format(size.z)) mm, innen \(format(s.box.innerWidthMM, 1)) × \(format(s.box.innerDepthMM, 1)) mm")
                     Text(s.box.construction == .panels ? "4 Platten + 4 Eckpfosten" : "ein Stück")
                 }
             }
+            if model.seriesMode && !model.photos.isEmpty {
+                Text("Serie: \(model.photos.count) Foto\(model.photos.count == 1 ? "" : "s")")
+            }
             Spacer()
-            if model.isExporting {
+            if let progress = model.seriesProgress {
+                ProgressView(value: progress).frame(width: 120)
+                Button("Abbrechen") { model.cancelSeries() }
+                    .controlSize(.small)
+            } else if model.isExporting {
                 ProgressView().controlSize(.small)
             }
             if let message = model.statusMessage {

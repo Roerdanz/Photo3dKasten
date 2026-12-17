@@ -635,3 +635,111 @@ final class LampTests: XCTestCase {
         XCTAssertEqual(old.lamp, LampSettings())
     }
 }
+
+final class SeriesTests: XCTestCase {
+    private func item(_ name: String, width: Int = 30, height: Int = 20) -> SeriesItem {
+        var px = [Float]()
+        for y in 0..<height { for x in 0..<width { px.append(Float((x + y) % 7) / 6) } }
+        return SeriesItem(name: name, photo: PhotoInput(image: GrayImage(width: width, height: height, pixels: px)))
+    }
+
+    private func flat(_ w: Double, _ h: Double) -> LithophaneSettings {
+        var s = LithophaneSettings()
+        s.widthMM = w
+        s.heightMM = h
+        s.resolutionMM = 1
+        return s
+    }
+
+    func testSizeModes() {
+        let portrait = item("hoch", width: 20, height: 30).photo
+        var o = SeriesOptions()
+        o.sizeMode = .rotate
+        var s = SeriesBuilder.settings(for: portrait, base: flat(150, 100), options: o)
+        XCTAssertEqual(s.widthMM, 100)
+        XCTAssertEqual(s.heightMM, 150)
+        o.sizeMode = .fixed
+        s = SeriesBuilder.settings(for: portrait, base: flat(150, 100), options: o)
+        XCTAssertEqual(s.widthMM, 150)
+        o.sizeMode = .fromPhoto
+        var base = flat(100, 50)
+        base.borderWidthMM = 0
+        s = SeriesBuilder.settings(for: portrait, base: base, options: o)
+        XCTAssertEqual(s.heightMM, 150, accuracy: 0.05)
+    }
+
+    func testFillPlates() throws {
+        // 100 × 80 mm liegend: 2 × 2 passen auf 250 × 210
+        var base = flat(100, 80)
+        base.orientation = .flat
+        var o = SeriesOptions()
+        o.sizeMode = .fixed
+        let items = (1...5).map { item("Bild \($0)") }
+        XCTAssertEqual(SeriesBuilder.estimatedFileCount(items: items, base: base, options: o), 2)
+        var files = [SeriesFile]()
+        var progress = [(Int, Int)]()
+        let count = try SeriesBuilder.run(items: items, base: base, options: o, title: "Serie",
+                                          progress: { progress.append(($0, $1)) }) { files.append($0) }
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(files.map { $0.objects.count }, [4, 1])
+        XCTAssertEqual(files.map(\.name), ["Serie Platte 1", "Serie Platte 2"])
+        XCTAssertEqual(progress.last?.0, 5)
+        for file in files {
+            for o in file.objects {
+                let p = o.position!, sz = o.mesh.size
+                XCTAssertGreaterThanOrEqual(p.x - Double(sz.x) / 2, 0)
+                XCTAssertLessThanOrEqual(p.x + Double(sz.x) / 2, 250)
+                XCTAssertLessThanOrEqual(p.y + Double(sz.y) / 2, 210)
+            }
+            let data = ThreeMFWriter.data(objects: file.objects, title: file.name)
+            XCTAssertGreaterThan(data.count, 1000)
+        }
+    }
+
+    func testOnePerFileWithCopiesAndUniqueNames() throws {
+        var o = SeriesOptions()
+        o.layout = .onePerFile
+        o.copies = 2
+        var names = [String]()
+        try SeriesBuilder.run(items: [item("Oma"), item("oma")], base: flat(60, 40), options: o,
+                              title: "Serie") { names.append($0.name) }
+        XCTAssertEqual(names, ["Oma 1", "Oma 2", "oma 1 (2)", "oma 2 (2)"])
+    }
+
+    func testLampSeriesWithParts() throws {
+        var s = LithophaneSettings()
+        s.shape = .cylinder
+        s.cylinder.heightMM = 50
+        s.resolutionMM = 2
+        s.lamp.generateBase = true
+        var o = SeriesOptions()
+        o.layout = .fillPlates
+        var files = [SeriesFile]()
+        try SeriesBuilder.run(items: [item("A"), item("B")], base: s, options: o, title: "Lampen") { files.append($0) }
+        let names = files.flatMap { $0.objects.map(\.name) }
+        XCTAssertEqual(names, ["A", "A Sockel", "B", "B Sockel"])
+        XCTAssertEqual(files.count, SeriesBuilder.estimatedFileCount(items: [item("A"), item("B")], base: s, options: o))
+    }
+
+    func testCancelAndSafeNames() throws {
+        var calls = 0
+        let count = try SeriesBuilder.run(items: [item("a"), item("b"), item("c")], base: flat(50, 40),
+                                          options: SeriesOptions(), title: "S",
+                                          isCancelled: { calls += 1; return calls > 2 }) { _ in }
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(SeriesBuilder.safeFileName("Oma/Opa: 2024?"), "Oma-Opa- 2024-")
+        XCTAssertEqual(SeriesBuilder.safeFileName("  "), "Lithophanie")
+    }
+
+    func testSeriesIssuesDeduplicated() {
+        var base = flat(240, 100)
+        base.orientation = .upright
+        var o = SeriesOptions()
+        o.sizeMode = .rotate
+        XCTAssertFalse(SeriesBuilder.issues(items: [item("quer")], base: base, options: o).contains { $0.severity == .error })
+        let issues = SeriesBuilder.issues(items: [item("quer"), item("hoch", width: 20, height: 30)], base: base, options: o)
+        // hochkant gedreht und stehend gedruckt: 240 mm hoch ist mehr als der Druckraum
+        XCTAssertTrue(issues.contains { $0.severity == .error })
+        XCTAssertEqual(Set(issues.map(\.message)).count, issues.count)
+    }
+}

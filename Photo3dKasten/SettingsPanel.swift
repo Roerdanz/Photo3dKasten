@@ -12,6 +12,7 @@ struct SettingsPanel: View {
         Form {
             shapeSection
             photosSection
+            seriesSection
             photoToneSection
             templateSection
             sizeSection
@@ -36,7 +37,71 @@ struct SettingsPanel: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            Picker("Modus", selection: $model.seriesMode) {
+                Text("Einzelstück").tag(false)
+                Text("Serie").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
         }
+    }
+
+    // MARK: Serie
+
+    @ViewBuilder
+    private var seriesSection: some View {
+        if model.seriesMode {
+            Section {
+                Picker("Aufteilung", selection: $model.seriesOptions.layout) {
+                    ForEach(SeriesLayout.allCases) { layout in
+                        Text(layout.displayName).tag(layout)
+                    }
+                }
+                if model.settings.shape == .flat {
+                    Picker("Format", selection: $model.seriesOptions.sizeMode) {
+                        ForEach(SeriesSizeMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                }
+                Stepper("Exemplare je Foto: \(model.seriesOptions.copies)", value: $model.seriesOptions.copies,
+                        in: 1...20)
+                if !model.photos.isEmpty {
+                    let files = model.seriesFileCount
+                    let pieces = model.photos.count * model.seriesOptions.copies
+                    LabeledContent("Ergebnis") {
+                        Text("\(pieces) Stück\(pieces == 1 ? "" : "e") in \(files) Datei\(files == 1 ? "" : "en")")
+                    }
+                }
+                Button("Serie exportieren …") { model.exportSeries() }
+                    .disabled(!model.canExport)
+            } header: {
+                Text("Serie")
+            } footer: {
+                Text(seriesFooter)
+            }
+        }
+    }
+
+    private var seriesFooter: String {
+        var text = model.settings.shape == .flat
+            ? "Jedes Foto wird ein eigenes Bild mit den Einstellungen unten."
+            : "Jedes Foto wird eine eigene Lampe (eckig: dasselbe Foto auf allen Seiten)."
+        switch model.seriesOptions.layout {
+        case .fillPlates:
+            text += " Die Teile werden auf möglichst wenige Druckplatten verteilt, je Platte eine 3MF."
+        case .onePerFile:
+            text += " Jedes Stück kommt in eine eigene 3MF."
+        }
+        if model.settings.shape == .flat {
+            switch model.seriesOptions.sizeMode {
+            case .fixed: text += " Alle Bilder bekommen genau das eingestellte Format, Fotos werden passend beschnitten."
+            case .rotate: text += " Hochformat-Fotos bekommen das gedrehte Format."
+            case .fromPhoto: text += " Die Breite ist fest, die Höhe richtet sich nach dem Foto (kein Beschnitt)."
+            }
+        }
+        text += " Den Ausschnitt und die Helligkeit kannst du je Foto anpassen: Foto in der Liste auswählen. Gespeichert wird in einen neuen Ordner."
+        return text
     }
 
     // MARK: Fotos
@@ -58,6 +123,9 @@ struct SettingsPanel: View {
         } header: {
             Text("Fotos")
         } footer: {
+            if model.seriesMode {
+                Text("Serie: Jedes Foto wird ein eigenes Stück. Die Vorschau zeigt das ausgewählte.")
+            } else {
             switch model.settings.shape {
             case .flat:
                 Text("Für das flache Bild wird das ausgewählte Foto verwendet.")
@@ -65,6 +133,7 @@ struct SettingsPanel: View {
                 Text("Alle Fotos werden in dieser Reihenfolge nebeneinander rundum gelegt, das erste beginnt hinten an der Naht.")
             case .box:
                 Text("Foto 1 vorne, 2 rechts, 3 hinten, 4 links. Bei weniger Fotos werden sie reihum wiederholt.")
+            }
             }
         }
     }
@@ -137,9 +206,12 @@ struct SettingsPanel: View {
         case .flat:
             Section("Größe") {
                 NumberRow(title: "Breite", value: $model.settings.widthMM, range: 20...250, step: 5, unit: "mm")
-                Toggle("Höhe aus dem Foto übernehmen", isOn: $model.keepPhotoAspect)
+                if !model.seriesMode {
+                    Toggle("Höhe aus dem Foto übernehmen", isOn: $model.keepPhotoAspect)
+                }
                 NumberRow(title: "Höhe", value: $model.settings.heightMM, range: 20...250, step: 5, unit: "mm")
-                    .disabled(model.keepPhotoAspect)
+                    .disabled(model.keepPhotoAspect && !model.seriesMode
+                              || model.seriesMode && model.seriesOptions.sizeMode == .fromPhoto)
                 NumberRow(title: "Rand", value: $model.settings.borderWidthMM, range: 0...20, step: 0.5, unit: "mm",
                           fractionDigits: 1)
             }

@@ -46,6 +46,21 @@ struct LoadedPhoto: Identifiable {
     var input: PhotoInput { PhotoInput(image: gray, crop: crop, tone: tone) }
 }
 
+/// Thread-sicheres Abbruch-Signal für den Serien-Export.
+final class CancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return cancelled
+    }
+
+    func cancel() {
+        lock.lock(); cancelled = true; lock.unlock()
+    }
+}
+
 /// Zentraler Zustand der App: Fotos, Einstellungen, Vorschau und Export.
 @MainActor
 @Observable
@@ -59,6 +74,13 @@ final class AppModel {
     var keepPhotoAspect = true
     var printer: PrinterProfile = .mk4
     var openInPrusaSlicerAfterExport = true
+
+    // Serienmodus: jedes Foto wird ein eigenes Stück
+    var seriesMode = false
+    var seriesOptions = SeriesOptions()
+    /// Fortschritt des Serien-Exports (0…1), `nil` = läuft nicht
+    var seriesProgress: Double?
+    @ObservationIgnored private var seriesCancel: CancelFlag?
 
     // Vorschau
     var previewMode: PreviewMode = .backlit
@@ -80,8 +102,21 @@ final class AppModel {
     var selectedIndex: Int? { photos.firstIndex { $0.id == selectedPhotoID } }
     var selectedPhoto: LoadedPhoto? { selectedIndex.map { photos[$0] } }
 
+    /// Einstellungen für die Vorschau: im Serienmodus für das ausgewählte Foto (Format ggf. gedreht).
+    var effectiveSettings: LithophaneSettings {
+        guard seriesMode, let photo = selectedPhoto else { return settings }
+        return SeriesBuilder.settings(for: photo.input, base: settings, options: seriesOptions)
+    }
+
+    /// Alle Fotos als Stücke der Serie.
+    var seriesItems: [SeriesItem] {
+        photos.map { SeriesItem(name: $0.name, photo: $0.input) }
+    }
+
     /// Fotos, die in das Modell eingehen: flach nur das ausgewählte, rund alle, eckig die ersten vier.
+    /// Im Serienmodus zeigt die Vorschau das ausgewählte Foto.
     var activePhotos: [LoadedPhoto] {
+        if seriesMode { return selectedPhoto.map { [$0] } ?? [] }
         switch settings.shape {
         case .flat: return selectedPhoto.map { [$0] } ?? []
         case .cylinder: return photos
@@ -91,6 +126,7 @@ final class AppModel {
 
     /// Ob ein Foto der Liste ins Modell eingeht (für die Anzeige).
     func isUsed(index: Int, id: UUID) -> Bool {
+        if seriesMode { return true }
         switch settings.shape {
         case .flat: return id == selectedPhotoID
         case .cylinder: return true
@@ -98,15 +134,25 @@ final class AppModel {
         }
     }
 
-    var issues: [ValidationIssue] { LithophaneValidator.check(settings, printer: printer) }
+    var issues: [ValidationIssue] {
+        if seriesMode {
+            return SeriesBuilder.issues(items: seriesItems, base: settings, options: seriesOptions, printer: printer)
+        }
+        return LithophaneValidator.check(settings, printer: printer)
+    }
     var hasBlockingIssue: Bool { issues.contains { $0.severity == .error } }
     var canExport: Bool { !activePhotos.isEmpty && !hasBlockingIssue && !isExporting }
 
+    /// Wie viele Dateien die Serie ergibt.
+    var seriesFileCount: Int {
+        SeriesBuilder.estimatedFileCount(items: seriesItems, base: settings, options: seriesOptions, printer: printer)
+    }
+
     /// Seitenverhältnis der Bildfläche, auf die das ausgewählte Foto zugeschnitten wird.
     var selectedRegionAspect: Double {
-        let regions = LithophaneLayout.regions(for: settings, photoCount: max(1, activePhotos.count))
+        let regions = LithophaneLayout.regions(for: effectiveSettings, photoCount: max(1, activePhotos.count))
         let index: Int
-        switch settings.shape {
+        switch seriesMode ? LithophaneShape.flat : settings.shape {
         case .flat: index = 0
         case .cylinder: index = min(selectedIndex ?? 0, regions.count - 1)
         case .box: index = min(selectedIndex ?? 0, 3)
@@ -180,7 +226,7 @@ final class AppModel {
     func select(_ id: UUID) {
         guard selectedPhotoID != id else { return }
         selectedPhotoID = id
-        if settings.shape == .flat {
+        if settings.shape == .flat || seriesMode {
             if keepPhotoAspect { adjustHeightToPhoto() }
             scheduleUpdate(immediately: true)
         }
@@ -211,7 +257,7 @@ final class AppModel {
 
     /// Setzt bei flachen Bildern die Höhe so, dass das ganze Foto ohne Beschnitt hineinpasst.
     func adjustHeightToPhoto() {
-        guard settings.shape == .flat, let photo = selectedPhoto else { return }
+        guard settings.shape == .flat, !seriesMode, let photo = selectedPhoto else { return }
         let border = settings.borderWidthMM
         let innerWidth = max(1, settings.widthMM - 2 * border)
         let height = innerWidth / photo.gray.aspectRatio + 2 * border
@@ -290,7 +336,7 @@ final class AppModel {
             isUpdating = false
             return
         }
-        let settings = self.settings
+        let settings = self.effectiveSettings
         isUpdating = true
         updateTask = Task {
             if !immediately {
@@ -341,6 +387,10 @@ final class AppModel {
     }
 
     func export(_ format: ExportFormat) {
+        if seriesMode {
+            exportSeries()
+            return
+        }
         let photos = activePhotos.map(\.input)
         guard !photos.isEmpty, canExport else { return }
         let panel = NSSavePanel()
@@ -389,5 +439,91 @@ final class AppModel {
                 self.errorMessage = "Export fehlgeschlagen: \(error.localizedDescription)"
             }
         }
+    }
+
+    // MARK: - Serie
+
+    var seriesTitle: String {
+        let s = settings
+        switch s.shape {
+        case .flat: return "Serie \(Int(s.widthMM.rounded()))x\(Int(s.heightMM.rounded()))mm"
+        case .cylinder: return "Serie Lampen rund"
+        case .box: return "Serie Lampen eckig"
+        }
+    }
+
+    /// Exportiert alle Fotos als Serie in einen neuen Unterordner.
+    func exportSeries() {
+        let items = seriesItems
+        guard !items.isEmpty, canExport else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Ordner für die Serie wählen"
+        panel.prompt = "Hier speichern"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let parent = panel.url else { return }
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH.mm"
+        let title = seriesTitle
+        var folder = parent.appendingPathComponent(SeriesBuilder.safeFileName("\(title) \(formatter.string(from: Date()))"))
+        var n = 2
+        while FileManager.default.fileExists(atPath: folder.path) {
+            folder = parent.appendingPathComponent(SeriesBuilder.safeFileName("\(title) \(formatter.string(from: Date())) (\(n))"))
+            n += 1
+        }
+
+        let settings = self.settings
+        let options = seriesOptions
+        let printer = self.printer
+        let cancel = CancelFlag()
+        seriesCancel = cancel
+        isExporting = true
+        seriesProgress = 0
+        statusMessage = "Serie wird gerechnet …"
+
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<Int, Error> in
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    let count = try SeriesBuilder.run(
+                        items: items, base: settings, options: options, printer: printer, title: title,
+                        progress: { done, total in
+                            Task { @MainActor in
+                                self.seriesProgress = total > 0 ? Double(done) / Double(total) : 0
+                                self.statusMessage = "Serie: \(done) von \(total) Stücken"
+                            }
+                        },
+                        isCancelled: { cancel.isCancelled }
+                    ) { file in
+                        let data = ThreeMFWriter.data(objects: file.objects, printer: printer, title: file.name)
+                        let url = folder.appendingPathComponent(SeriesBuilder.safeFileName(file.name) + ".3mf")
+                        try data.write(to: url, options: .atomic)
+                    }
+                    return .success(count)
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+
+            self.isExporting = false
+            self.seriesProgress = nil
+            self.seriesCancel = nil
+            switch result {
+            case .success(let count):
+                let note = cancel.isCancelled ? " (abgebrochen)" : ""
+                self.statusMessage = "Serie gespeichert: \(count) Datei\(count == 1 ? "" : "en")\(note) in „\(folder.lastPathComponent)“"
+                NSWorkspace.shared.activateFileViewerSelecting([folder])
+            case .failure(let error):
+                self.statusMessage = nil
+                self.errorMessage = "Serien-Export fehlgeschlagen: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func cancelSeries() {
+        seriesCancel?.cancel()
+        statusMessage = "Serie wird nach dem aktuellen Stück abgebrochen …"
     }
 }

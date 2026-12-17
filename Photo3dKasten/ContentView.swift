@@ -14,7 +14,7 @@ struct ContentView: View {
         } detail: {
             PreviewArea(model: model)
         }
-        .navigationTitle(model.settings.shape.displayName)
+        .navigationTitle(model.seriesMode ? "Serie: \(model.settings.shape.displayName)" : model.settings.shape.displayName)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -29,14 +29,24 @@ struct ContentView: View {
                 }
                 .help("Foto aus der Fotos-Mediathek wählen")
 
-                Menu {
-                    Button("3MF für PrusaSlicer (empfohlen) …") { model.export(.threeMF) }
-                    Button("STL …") { model.export(.stl) }
-                } label: {
-                    Label("Exportieren", systemImage: "square.and.arrow.up")
+                if model.seriesMode {
+                    Button {
+                        model.exportSeries()
+                    } label: {
+                        Label("Serie exportieren", systemImage: "square.and.arrow.up.on.square")
+                    }
+                    .disabled(!model.canExport)
+                    .help("Alle Fotos als 3MF-Dateien in einen Ordner speichern")
+                } else {
+                    Menu {
+                        Button("3MF für PrusaSlicer (empfohlen) …") { model.export(.threeMF) }
+                        Button("STL …") { model.export(.stl) }
+                    } label: {
+                        Label("Exportieren", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(!model.canExport)
+                    .help("Druckdatei speichern")
                 }
-                .disabled(!model.canExport)
-                .help("Druckdatei speichern")
             }
         }
         .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.image],
@@ -65,6 +75,13 @@ struct ContentView: View {
                 model.adjustHeightToPhoto()
             }
             model.scheduleUpdate()
+        }
+        .onChange(of: model.seriesMode) { _, _ in
+            model.adjustHeightToPhoto()
+            model.scheduleUpdate(immediately: true)
+        }
+        .onChange(of: model.seriesOptions) { _, _ in
+            model.scheduleUpdate(immediately: true)
         }
         .onChange(of: model.keepPhotoAspect) { _, keep in
             if keep { model.adjustHeightToPhoto() }
