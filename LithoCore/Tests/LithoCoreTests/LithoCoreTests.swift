@@ -592,11 +592,43 @@ final class LampTests: XCTestCase {
         XCTAssertFalse(LithophaneValidator.check(s).contains { $0.severity != .info })
     }
 
+    func testCustomLightDimensions() {
+        var s = lampSettings(.cylinder, .ledTealight)
+        s.lamp.holderDiameterMM = 45
+        let base = LampPartsBuilder.base(s)!
+        assertShellsWatertight(base)
+        let ringR = base.vertices.filter { Double($0.z) > LampPartsBuilder.plateThicknessMM + 0.1 }
+            .map { Double(($0.x * $0.x + $0.y * $0.y).squareRoot()) }
+        XCTAssertTrue(ringR.contains { abs($0 - 22.5) < 0.01 })
+        // zu große Mulde → Fehler
+        s.lamp.holderDiameterMM = 74
+        XCTAssertTrue(LithophaneValidator.check(s).contains { $0.severity == .error })
+        // USB: eigene Säule und eigenes Loch, auch unsinnige Werte ergeben dichte Teile
+        for (column, hole) in [(30.0, 6.0), (14.0, 20.0), (25.0, 1.0)] {
+            var u = lampSettings(.box, .usbLED)
+            u.lamp.holderDiameterMM = column
+            u.lamp.holeDiameterMM = hole
+            assertShellsWatertight(LampPartsBuilder.base(u)!)
+        }
+        var e = lampSettings(.cylinder, .e27)
+        e.lamp.holeDiameterMM = 13
+        assertShellsWatertight(LampPartsBuilder.base(e)!)
+        // eigener Leuchtmittel-Durchmesser fließt in die Prüfung ein
+        e.lamp.bulbDiameterMM = 45
+        XCTAssertFalse(LithophaneValidator.check(e).contains { $0.message.contains("Abstand") })
+        e.lamp.bulbHeightMM = 200
+        XCTAssertTrue(LithophaneValidator.check(e).contains { $0.message.contains("ragt") })
+        e.lamp.resetDimensions()
+        XCTAssertFalse(e.lamp.hasCustomDimensions)
+        XCTAssertEqual(e.lamp.bulbDiameterMM, 60)
+    }
+
     func testLampSettingsRoundTrip() throws {
         var s = LithophaneSettings()
         s.lamp.lightSource = .e14
         s.lamp.generateBase = true
         s.lamp.ventDiameterMM = 0
+        s.lamp.holderDiameterMM = 40
         let data = try JSONEncoder().encode(s)
         XCTAssertEqual(try JSONDecoder().decode(LithophaneSettings.self, from: data).lamp, s.lamp)
         let old = try JSONDecoder().decode(LithophaneSettings.self, from: Data("{}".utf8))

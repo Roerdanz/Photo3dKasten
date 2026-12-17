@@ -7,6 +7,7 @@ Native macOS-App, die aus Fotos **Lithophanien** für den 3D-Druck erzeugt: dunk
 **Sockel, Deckel und Lichtquelle** (neu in Etappe 4, für runde und eckige Lampen)
 - Lichtquelle wählbar: **LED-Teelicht** (Ø 38 mm, Standard), **USB-LED** (Streifen oder Puck), Fassung **E14** oder **E27**
 - **Sockel erzeugen:** Fußplatte mit Steckring für den Schirm (bei Steckplatten eine Randleiste außen), Mulde fürs Teelicht bzw. Säule für die USB-LED bzw. Loch für das M10-Gewinderohr der Fassung mit Aussparung für die Mutter; Kabelkanal nach hinten
+- Unter „Erweitert: Maße der Lichtquelle“ lassen sich Durchmesser und Höhe des Leuchtmittels, Mulde, Säule und Loch an die gekaufte Lichtquelle anpassen
 - **Deckel erzeugen:** Platte mit Lüftungsloch (Größe einstellbar, 0 = geschlossen) und Steckring nach innen
 - Sockel und Deckel kommen mit in die 3MF, auf dem Bett angeordnet, mit eigenen Einstellungen (25 % Infill, 0,2 mm Schichten); die 3D-Vorschau zeigt die zusammengebaute Lampe
 - Prüfung: passt das Leuchtmittel hinein, genug Abstand zum Schirm (mind. 3 mm, bei Netzspannung 12 mm), ragt es oben heraus, Sicherheitshinweis für E14/E27 und Tipp PETG statt PLA

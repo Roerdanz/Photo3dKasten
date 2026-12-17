@@ -46,8 +46,17 @@ public enum LightSource: String, Codable, Sendable, CaseIterable, Identifiable {
     /// Netzspannung
     public var isMains: Bool { self == .e14 || self == .e27 }
 
+    /// Teelicht: Mulde innen. USB-LED: Säule außen. Fassung: keine Halterung.
+    public var defaultHolderDiameterMM: Double {
+        switch self {
+        case .ledTealight: return 39.5
+        case .usbLED: return 25
+        case .e14, .e27: return 0
+        }
+    }
+
     /// Loch in der Sockelplatte (Teelicht: keins)
-    var holeDiameterMM: Double {
+    public var holeDiameterMM: Double {
         switch self {
         case .ledTealight: return 0
         case .usbLED: return 9            // USB-Stecker passt nicht, Kabel schon; Puck-Kabel
@@ -83,11 +92,55 @@ public struct LampSettings: Codable, Sendable, Equatable {
     public var lidClearanceMM: Double = 0.4
     /// Lüftungsloch im Deckel (0 = geschlossen)
     public var ventDiameterMM: Double = 20
+    /// Eigene Maße, falls die gekaufte Lichtquelle abweicht (nil = Standard der Lichtquelle)
+    public var bulbDiameterOverrideMM: Double?
+    public var bulbHeightOverrideMM: Double?
+    public var holderDiameterOverrideMM: Double?
+    public var holeDiameterOverrideMM: Double?
 
     public init() {}
 
+    /// Durchmesser des Leuchtmittels (für die Abstandsprüfung)
+    public var bulbDiameterMM: Double {
+        get { bulbDiameterOverrideMM ?? lightSource.bulbDiameterMM }
+        set { bulbDiameterOverrideMM = newValue }
+    }
+
+    /// Höhe des Leuchtmittels über dem Sockel
+    public var bulbHeightMM: Double {
+        get { bulbHeightOverrideMM ?? lightSource.heightMM }
+        set { bulbHeightOverrideMM = newValue }
+    }
+
+    /// Teelicht: Innendurchmesser der Mulde. USB-LED: Durchmesser der Säule. Fassung: ohne Bedeutung.
+    public var holderDiameterMM: Double {
+        get { holderDiameterOverrideMM ?? lightSource.defaultHolderDiameterMM }
+        set { holderDiameterOverrideMM = newValue }
+    }
+
+    /// Loch für Kabel bzw. Gewinderohr der Fassung
+    public var holeDiameterMM: Double {
+        get { holeDiameterOverrideMM ?? lightSource.holeDiameterMM }
+        set { holeDiameterOverrideMM = newValue }
+    }
+
+    /// Ob eigene Maße gesetzt sind
+    public var hasCustomDimensions: Bool {
+        bulbDiameterOverrideMM != nil || bulbHeightOverrideMM != nil || holderDiameterOverrideMM != nil
+            || holeDiameterOverrideMM != nil
+    }
+
+    /// Setzt die Maße auf die Standardwerte der Lichtquelle zurück.
+    public mutating func resetDimensions() {
+        bulbDiameterOverrideMM = nil
+        bulbHeightOverrideMM = nil
+        holderDiameterOverrideMM = nil
+        holeDiameterOverrideMM = nil
+    }
+
     private enum CodingKeys: String, CodingKey {
         case lightSource, generateBase, generateLid, lidClearanceMM, ventDiameterMM
+        case bulbDiameterOverrideMM, bulbHeightOverrideMM, holderDiameterOverrideMM, holeDiameterOverrideMM
     }
 
     public init(from decoder: Decoder) throws {
@@ -98,6 +151,10 @@ public struct LampSettings: Codable, Sendable, Equatable {
         generateLid = try c.decodeIfPresent(Bool.self, forKey: .generateLid) ?? d.generateLid
         lidClearanceMM = try c.decodeIfPresent(Double.self, forKey: .lidClearanceMM) ?? d.lidClearanceMM
         ventDiameterMM = try c.decodeIfPresent(Double.self, forKey: .ventDiameterMM) ?? d.ventDiameterMM
+        bulbDiameterOverrideMM = try c.decodeIfPresent(Double.self, forKey: .bulbDiameterOverrideMM)
+        bulbHeightOverrideMM = try c.decodeIfPresent(Double.self, forKey: .bulbHeightOverrideMM)
+        holderDiameterOverrideMM = try c.decodeIfPresent(Double.self, forKey: .holderDiameterOverrideMM)
+        holeDiameterOverrideMM = try c.decodeIfPresent(Double.self, forKey: .holeDiameterOverrideMM)
     }
 }
 
@@ -176,10 +233,11 @@ public enum LampPartsBuilder {
 
         // Fußplatte in zwei Lagen
         if light.needsCable {
-            let lower = Extrusion.slottedPlate(foot, holeRadius: light.nutPocketDiameterMM / 2,
-                                               slotWidth: light.cableSlotWidthMM)
-            let upper = Extrusion.slottedPlate(foot, holeRadius: light.holeDiameterMM / 2,
-                                               slotWidth: light.cableSlotWidthMM)
+            let hole = holeDiameter(s)
+            let slot = min(light.cableSlotWidthMM, hole - 1)
+            let pocket = max(light.nutPocketDiameterMM, hole + 4)
+            let lower = Extrusion.slottedPlate(foot, holeRadius: pocket / 2, slotWidth: slot)
+            let upper = Extrusion.slottedPlate(foot, holeRadius: hole / 2, slotWidth: slot)
             mesh.append(Extrusion.prism(lower, bottom: 0, top: z1))
             mesh.append(Extrusion.prism(upper, bottom: z1, top: z2))
         } else {
@@ -197,17 +255,35 @@ public enum LampPartsBuilder {
         // Halterung für das Licht
         switch light {
         case .ledTealight:
-            let r = 39.5 / 2
+            let r = holderDiameter(s) / 2
             mesh.append(ring(outer: .circle(radius: r + 2), inner: .circle(radius: r), bottom: z2, top: z2 + 6))
         case .usbLED:
             // Säule für LED-Streifen bzw. Puck, Kabel läuft innen durch
-            let column = 25.0 / 2
-            mesh.append(ring(outer: .circle(radius: column), inner: .circle(radius: light.holeDiameterMM / 2),
+            let column = holderDiameter(s) / 2
+            mesh.append(ring(outer: .circle(radius: column), inner: .circle(radius: holeDiameter(s) / 2),
                              bottom: z2, top: z2 + 30))
         case .e14, .e27:
             break // Fassung wird mit Gewinderohr und Mutter direkt durch die Platte geschraubt
         }
         return mesh
+    }
+
+    /// Loch, auf sinnvolle Werte begrenzt (Kabelschlitz muss hineinpassen)
+    static func holeDiameter(_ s: LithophaneSettings) -> Double {
+        let light = s.lamp.lightSource
+        guard light.needsCable else { return 0 }
+        var hole = max(4, s.lamp.holeDiameterMM)
+        if light == .usbLED { hole = min(hole, holderDiameter(s) - 4) }
+        return hole
+    }
+
+    /// Mulde bzw. Säule, auf sinnvolle Werte begrenzt
+    static func holderDiameter(_ s: LithophaneSettings) -> Double {
+        switch s.lamp.lightSource {
+        case .ledTealight: return max(10, s.lamp.holderDiameterMM)
+        case .usbLED: return max(12, s.lamp.holderDiameterMM)
+        case .e14, .e27: return 0
+        }
     }
 
     /// Deckel: Platte mit Lüftungsloch und Steckring nach unten. Gedruckt mit der Platte auf dem Bett.
@@ -250,20 +326,32 @@ public enum LampPartsBuilder {
         case .rect(let w, let d): innerMin = min(w, d)
         }
         let shadeHeight = s.shape == .cylinder ? s.cylinder.heightMM : s.box.heightMM
-        let gap = (innerMin - light.bulbDiameterMM) / 2
+        let bulb = s.lamp.bulbDiameterMM
+        let gap = (innerMin - bulb) / 2
         let minimumGap: Double = light.isMains ? 12 : 3
         if gap < 0 {
-            issues.append(.init(.error, "Die Lichtquelle (Ø \(Int(light.bulbDiameterMM)) mm) passt nicht in den Schirm (innen \(Int(innerMin)) mm)."))
+            issues.append(.init(.error, "Die Lichtquelle (Ø \(Int(bulb)) mm) passt nicht in den Schirm (innen \(Int(innerMin)) mm)."))
         } else if gap < minimumGap {
             issues.append(.init(.warning, "Nur \(String(format: "%.0f", gap)) mm Abstand zwischen Licht und Schirm – mindestens \(Int(minimumGap)) mm empfohlen, damit PLA nicht warm wird und kein heller Fleck entsteht."))
         }
-        if light.heightMM > shadeHeight - 5 {
-            issues.append(.init(.warning, "Das Leuchtmittel ist etwa \(Int(light.heightMM)) mm hoch und ragt über den Schirm (\(Int(shadeHeight)) mm)."))
+        if s.lamp.bulbHeightMM > shadeHeight - 5 {
+            issues.append(.init(.warning, "Das Leuchtmittel ist etwa \(Int(s.lamp.bulbHeightMM)) mm hoch und ragt über den Schirm (\(Int(shadeHeight)) mm)."))
         }
         if light.isMains {
             issues.append(.init(.warning, "Netzspannung: Nur LED-Leuchtmittel (E14 bis 5 W, E27 bis 9 W) und eine Fassung mit Zugentlastung verwenden. Anschluss nur, wenn du dich damit auskennst."))
             if s.filamentID != FilamentPreset.whitePETG.id {
                 issues.append(.init(.info, "Für Fassungen ist PETG die bessere Wahl: Es verträgt mehr Wärme als PLA (PLA wird ab etwa 55 °C weich)."))
+            }
+        }
+        if s.lamp.generateBase {
+            let outerPlug: Double
+            switch f.plug ?? f.inner {
+            case .circle(let r): outerPlug = 2 * r - 2 * wallMM
+            case .rect(let w, let d): outerPlug = min(w, d) - 2 * wallMM
+            }
+            if light == .ledTealight || light == .usbLED,
+               holderDiameter(s) + (light == .ledTealight ? 4 : 0) > outerPlug {
+                issues.append(.init(.error, "Die Halterung für die Lichtquelle (Ø \(Int(holderDiameter(s))) mm) ist breiter als der Sockel innen."))
             }
         }
         if light.needsCable && !s.lamp.generateBase {
