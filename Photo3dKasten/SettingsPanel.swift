@@ -48,7 +48,7 @@ struct SettingsPanel: View {
             ForEach(Array(model.photos.enumerated()), id: \.element.id) { index, photo in
                 PhotoRow(photo: photo, index: index, count: model.photos.count,
                          isSelected: photo.id == model.selectedPhotoID,
-                         isUsed: model.settings.shape == .cylinder || photo.id == model.selectedPhotoID,
+                         isUsed: model.isUsed(index: index, id: photo.id),
                          onSelect: { model.select(photo.id) },
                          onMove: { model.movePhoto(photo.id, by: $0) },
                          onRemove: { model.removePhoto(photo.id) })
@@ -61,6 +61,8 @@ struct SettingsPanel: View {
                 Text("Für das flache Bild wird das ausgewählte Foto verwendet.")
             case .cylinder:
                 Text("Alle Fotos werden in dieser Reihenfolge nebeneinander rundum gelegt, das erste beginnt hinten an der Naht.")
+            case .box:
+                Text("Foto 1 vorne, 2 rechts, 3 hinten, 4 links. Bei weniger Fotos werden sie reihum wiederholt.")
             }
         }
     }
@@ -159,6 +161,52 @@ struct SettingsPanel: View {
             } footer: {
                 Text("Sockel-Durchmesser: Außenmaß des Sockels oder Steckrings, auf den der Schirm gesteckt wird. Am besten mit dem Messschieber messen.")
             }
+        case .box:
+            Section {
+                Picker("Bauart", selection: $model.settings.box.construction) {
+                    ForEach(BoxConstruction.allCases) { construction in
+                        Text(construction.displayName).tag(construction)
+                    }
+                }
+                .pickerStyle(.segmented)
+                NumberRow(title: model.settings.box.construction == .onePiece ? "Sockel Breite" : "Innen Breite",
+                          value: $model.settings.box.baseWidthMM, range: 30...240, step: 1, unit: "mm",
+                          fractionDigits: 1)
+                NumberRow(title: model.settings.box.construction == .onePiece ? "Sockel Tiefe" : "Innen Tiefe",
+                          value: $model.settings.box.baseDepthMM, range: 30...200, step: 1, unit: "mm",
+                          fractionDigits: 1)
+                NumberRow(title: "Höhe", value: $model.settings.box.heightMM, range: 30...220, step: 5, unit: "mm")
+                NumberRow(title: "Rand oben", value: $model.settings.box.rimTopMM, range: 0...20, step: 0.5,
+                          unit: "mm", fractionDigits: 1)
+                NumberRow(title: model.settings.box.construction == .onePiece ? "Rand unten (Steckrand)" : "Rand unten",
+                          value: $model.settings.box.rimBottomMM, range: 0...30, step: 0.5, unit: "mm",
+                          fractionDigits: 1)
+                switch model.settings.box.construction {
+                case .onePiece:
+                    NumberRow(title: "Ecken", value: $model.settings.box.cornerMM, range: 0...20, step: 0.5,
+                              unit: "mm", fractionDigits: 1)
+                case .panels:
+                    NumberRow(title: "Eckpfosten", value: $model.settings.box.postSizeMM, range: 6...30, step: 0.5,
+                              unit: "mm", fractionDigits: 1)
+                    NumberRow(title: "Nuttiefe", value: $model.settings.box.slotDepthMM, range: 1...8, step: 0.5,
+                              unit: "mm", fractionDigits: 1)
+                    NumberRow(title: "Spiel in der Nut", value: $model.settings.box.slotClearanceMM, range: 0...1,
+                              step: 0.05, unit: "mm", fractionDigits: 2)
+                }
+                LabeledContent("Außenmaß") {
+                    let size = model.settings.printSizeMM
+                    Text("\(size.x, format: .number.precision(.fractionLength(0))) × \(size.y, format: .number.precision(.fractionLength(0))) × \(size.z, format: .number.precision(.fractionLength(0))) mm")
+                }
+            } header: {
+                Text("Lampenschirm eckig")
+            } footer: {
+                switch model.settings.box.construction {
+                case .onePiece:
+                    Text("Ein Stück mit massiven Ecken, wird auf einen Sockel gesteckt. Sockelmaß außen messen, die App rechnet 0,4 mm Spiel dazu.")
+                case .panels:
+                    Text("Vier flache Platten und vier Eckpfosten mit Nuten. Die Platten werden von oben in die Pfosten geschoben. Alles passt meist auf eine Druckplatte.")
+                }
+            }
         }
     }
 
@@ -210,8 +258,9 @@ struct SettingsPanel: View {
                     Text(printer.name).tag(printer)
                 }
             }
-            if model.settings.shape == .flat {
-                Picker("Ausrichtung", selection: $model.settings.orientation) {
+            if model.settings.shape == .flat
+                || (model.settings.shape == .box && model.settings.box.construction == .panels) {
+                Picker(model.settings.shape == .flat ? "Ausrichtung" : "Platten drucken", selection: $model.settings.orientation) {
                     ForEach(PrintOrientation.allCases) { orientation in
                         Text(orientation.displayName).tag(orientation)
                     }

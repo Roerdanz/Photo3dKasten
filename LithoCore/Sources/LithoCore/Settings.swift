@@ -126,15 +126,84 @@ public enum LithophaneShape: String, Codable, Sendable, CaseIterable, Identifiab
     case flat
     /// Runder Lampenschirm (Zylindermantel), Relief außen, glatte Innenwand
     case cylinder
+    /// Eckiger Lampenschirm (Quadermantel), ein Foto pro Seite
+    case box
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
         case .flat: return "Flaches Bild"
-        case .cylinder: return "Lampenschirm rund"
+        case .cylinder: return "Lampe rund"
+        case .box: return "Lampe eckig"
         }
     }
+}
+
+/// Bauart eines eckigen Schirms.
+public enum BoxConstruction: String, Codable, Sendable, CaseIterable, Identifiable {
+    /// Ein Stück mit massiven Ecken, wird auf einen Sockel gesteckt
+    case onePiece
+    /// Vier flache Platten, die in Eckpfosten mit Nuten gesteckt werden
+    case panels
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .onePiece: return "Ein Stück"
+        case .panels: return "Steckplatten"
+        }
+    }
+}
+
+/// Maße eines eckigen Lampenschirms.
+public struct BoxSettings: Codable, Sendable, Equatable {
+    /// Innenmaß Breite (links–rechts) bzw. Außenmaß des Sockels, auf den der Schirm gesteckt wird
+    public var baseWidthMM: Double = 80
+    /// Innenmaß Tiefe (vorne–hinten)
+    public var baseDepthMM: Double = 80
+    /// Spiel zum Sockel (nur bei „Ein Stück“)
+    public var clearanceMM: Double = 0.4
+    public var heightMM: Double = 120
+    public var rimTopMM: Double = 3
+    public var rimBottomMM: Double = 6
+    /// Breite des massiven Eckbereichs (Ein Stück), gemessen innen
+    public var cornerMM: Double = 6
+    public var construction: BoxConstruction = .onePiece
+    /// Kantenlänge der Eckpfosten (Steckplatten)
+    public var postSizeMM: Double = 12
+    /// Wie tief die Platten in die Nut greifen
+    public var slotDepthMM: Double = 3
+    /// Spiel in der Nut
+    public var slotClearanceMM: Double = 0.3
+
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case baseWidthMM, baseDepthMM, clearanceMM, heightMM, rimTopMM, rimBottomMM, cornerMM
+        case construction, postSizeMM, slotDepthMM, slotClearanceMM
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = BoxSettings()
+        baseWidthMM = try c.decodeIfPresent(Double.self, forKey: .baseWidthMM) ?? d.baseWidthMM
+        baseDepthMM = try c.decodeIfPresent(Double.self, forKey: .baseDepthMM) ?? d.baseDepthMM
+        clearanceMM = try c.decodeIfPresent(Double.self, forKey: .clearanceMM) ?? d.clearanceMM
+        heightMM = try c.decodeIfPresent(Double.self, forKey: .heightMM) ?? d.heightMM
+        rimTopMM = try c.decodeIfPresent(Double.self, forKey: .rimTopMM) ?? d.rimTopMM
+        rimBottomMM = try c.decodeIfPresent(Double.self, forKey: .rimBottomMM) ?? d.rimBottomMM
+        cornerMM = try c.decodeIfPresent(Double.self, forKey: .cornerMM) ?? d.cornerMM
+        construction = try c.decodeIfPresent(BoxConstruction.self, forKey: .construction) ?? d.construction
+        postSizeMM = try c.decodeIfPresent(Double.self, forKey: .postSizeMM) ?? d.postSizeMM
+        slotDepthMM = try c.decodeIfPresent(Double.self, forKey: .slotDepthMM) ?? d.slotDepthMM
+        slotClearanceMM = try c.decodeIfPresent(Double.self, forKey: .slotClearanceMM) ?? d.slotClearanceMM
+    }
+
+    /// Lichter Innenraum (Breite, Tiefe)
+    public var innerWidthMM: Double { baseWidthMM + clearanceMM }
+    public var innerDepthMM: Double { baseDepthMM + clearanceMM }
 }
 
 /// Maße eines runden Lampenschirms, der auf einen vorhandenen Sockel gesteckt wird.
@@ -201,13 +270,14 @@ public struct LithophaneSettings: Codable, Sendable, Equatable {
     // Form
     public var shape: LithophaneShape = .flat
     public var cylinder = CylinderSettings()
+    public var box = BoxSettings()
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case widthMM, heightMM, minThicknessMM, maxThicknessMM, borderWidthMM, crop
         case tone, smoothingMM, resolutionMM, mirror, borderThicknessMM, orientation, filamentID
-        case shape, cylinder
+        case shape, cylinder, box
     }
 
     /// Fehlende Felder (z. B. aus Vorlagen älterer Versionen) bekommen Standardwerte.
@@ -229,6 +299,7 @@ public struct LithophaneSettings: Codable, Sendable, Equatable {
         filamentID = try c.decodeIfPresent(String.self, forKey: .filamentID) ?? d.filamentID
         shape = try c.decodeIfPresent(LithophaneShape.self, forKey: .shape) ?? d.shape
         cylinder = try c.decodeIfPresent(CylinderSettings.self, forKey: .cylinder) ?? d.cylinder
+        box = try c.decodeIfPresent(BoxSettings.self, forKey: .box) ?? d.box
     }
 
     /// Außenmaße des fertigen Teils in mm (Breite, Tiefe, Höhe), wie es gedruckt wird.
@@ -242,6 +313,14 @@ public struct LithophaneSettings: Codable, Sendable, Equatable {
         case .cylinder:
             let d = cylinder.innerDiameterMM + 2 * totalThicknessMM
             return (d, d, cylinder.heightMM)
+        case .box:
+            // Zusammengebaut; bei Steckplatten ragen die Pfosten etwas weiter heraus
+            let extra: Double
+            switch box.construction {
+            case .onePiece: extra = 2 * totalThicknessMM
+            case .panels: extra = max(2 * totalThicknessMM, effectiveBorderThicknessMM + box.postSizeMM)
+            }
+            return (box.innerWidthMM + extra, box.innerDepthMM + extra, box.heightMM)
         }
     }
 
@@ -259,7 +338,7 @@ public struct LithophaneSettings: Codable, Sendable, Equatable {
         switch shape {
         case .flat:
             return max(maxThicknessMM, borderWidthMM > 0 ? effectiveBorderThicknessMM : 0)
-        case .cylinder:
+        case .cylinder, .box:
             return max(maxThicknessMM, effectiveBorderThicknessMM)
         }
     }

@@ -79,6 +79,9 @@ public enum LithophaneLayout {
             // Bezugsumfang: Außenseite bei maximaler Dicke
             let radius = s.cylinder.innerRadiusMM + s.maxThicknessMM
             return (2 * Double.pi * radius, max(2, s.cylinder.heightMM), true)
+        case .box:
+            let sides = BoxLithophaneBuilder.sides(for: s)
+            return (sides.reduce(0) { $0 + $1.length }, max(2, s.box.heightMM), true)
         }
     }
 
@@ -87,6 +90,7 @@ public enum LithophaneLayout {
         switch shape {
         case .flat: return 1
         case .cylinder: return nil
+        case .box: return 4
         }
     }
 
@@ -108,31 +112,48 @@ public enum LithophaneLayout {
             return (0..<n).map { k in
                 MMRect(x: Double(k) * (c.width / Double(n)) + rib / 2, y: top, width: segment, height: height)
             }
+        case .box:
+            // Je Seite eine Bildfläche, in Koordinaten der abgewickelten Fläche
+            var offset = 0.0
+            return BoxLithophaneBuilder.sides(for: s).map { side in
+                defer { offset += side.length }
+                var r = side.imageRegion
+                r.x += offset
+                return r
+            }
         }
     }
 }
 
 /// Erzeugt Lithophanien aller Formen: Fotos → Dickenkarte → geschlossenes, druckfertig ausgerichtetes Netz.
 public enum LithophaneBuilder {
+    /// Dickenkarte der ganzen (bei runden und eckigen Schirmen abgewickelten) Fläche.
     public static func heightMap(photos: [PhotoInput], settings s: LithophaneSettings,
                                  resolutionMM: Double? = nil) -> HeightMap {
         let res = max(0.05, resolutionMM ?? s.resolutionMM)
+        if s.shape == .box {
+            return BoxLithophaneBuilder.unrolledMap(photos: photos, settings: s, resolutionMM: res)
+        }
         let canvas = LithophaneLayout.canvas(for: s)
         let usedPhotos = LithophaneLayout.maxPhotos(for: s.shape).map { Array(photos.prefix($0)) } ?? photos
         let regions = LithophaneLayout.regions(for: s, photoCount: usedPhotos.count)
+        return compose(photos: usedPhotos, regions: regions, width: canvas.width, height: canvas.height,
+                       wraps: canvas.wraps, settings: s, resolutionMM: res)
+    }
 
-        let columns = canvas.wraps ? max(3, Int((canvas.width / res).rounded()))
-                                   : max(2, Int((canvas.width / res).rounded()) + 1)
-        let rows = max(2, Int((canvas.height / res).rounded()) + 1)
-        var map = HeightMap(columns: columns, rows: rows, widthMM: canvas.width, heightMM: canvas.height,
-                            wraps: canvas.wraps,
+    /// Setzt Fotos in Bildflächen einer Dickenkarte; außerhalb gilt die Randdicke.
+    public static func compose(photos: [PhotoInput], regions: [MMRect], width: Double, height: Double,
+                               wraps: Bool, settings s: LithophaneSettings, resolutionMM res: Double) -> HeightMap {
+        let columns = wraps ? max(3, Int((width / res).rounded())) : max(2, Int((width / res).rounded()) + 1)
+        let rows = max(2, Int((height / res).rounded()) + 1)
+        var map = HeightMap(columns: columns, rows: rows, widthMM: width, heightMM: height, wraps: wraps,
                             thickness: Array(repeating: Float(s.effectiveBorderThicknessMM), count: columns * rows))
         let sx = map.spacingX, sy = map.spacingY
         let tMin = Float(min(s.minThicknessMM, s.maxThicknessMM))
         let tMax = Float(max(s.minThicknessMM, s.maxThicknessMM))
         let eps = 1e-6
 
-        for (photo, rect) in zip(usedPhotos, regions) {
+        for (photo, rect) in zip(photos, regions) where rect.width > 0 && rect.height > 0 {
             // 1. Ausschnitt passend zum Seitenverhältnis der Bildfläche
             let cropRect = photo.crop.rect(imageAspect: photo.image.aspectRatio, targetAspect: rect.aspectRatio)
             var picture = photo.image.cropped(to: cropRect)
@@ -163,18 +184,62 @@ public enum LithophaneBuilder {
     }
 
     /// Baut das Netz zur Dickenkarte und richtet es für den Druck aus (mittig, auf Z = 0).
+    /// Für flache Bilder und runde Schirme; eckige Schirme brauchen die Fotos (`build`).
     public static func mesh(from map: HeightMap, settings s: LithophaneSettings) -> Mesh {
         switch s.shape {
         case .flat:
             return FlatLithophaneBuilder.oriented(FlatLithophaneBuilder.mesh(from: map), s.orientation)
         case .cylinder:
             return CylinderLithophaneBuilder.mesh(from: map, innerRadiusMM: s.cylinder.innerRadiusMM).centeredOnBed()
+        case .box:
+            preconditionFailure("Eckige Schirme mit LithophaneBuilder.build bzw. printObjects bauen")
         }
     }
 
+    /// Alle Teile als Druckobjekte, auf dem Druckbett angeordnet.
+    public static func printObjects(photos: [PhotoInput], settings s: LithophaneSettings, name: String,
+                                    printer: PrinterProfile = .mk4, resolutionMM: Double? = nil) -> [PrintObject] {
+        if s.shape == .box {
+            return BoxLithophaneBuilder.printObjects(photos: photos, settings: s, name: name, printer: printer,
+                                                     resolutionMM: resolutionMM ?? s.resolutionMM)
+        }
+        let mesh = self.mesh(from: heightMap(photos: photos, settings: s, resolutionMM: resolutionMM), settings: s)
+        return [PrintObject(name: name, mesh: mesh, slicerSettings: PrusaSlicerSettings.lithophane(for: s))]
+    }
+
+    /// Alle Teile als ein Netz in Druckanordnung (für STL).
     public static func build(photos: [PhotoInput], settings: LithophaneSettings,
-                             resolutionMM: Double? = nil) -> Mesh {
-        mesh(from: heightMap(photos: photos, settings: settings, resolutionMM: resolutionMM), settings: settings)
+                             resolutionMM: Double? = nil, printer: PrinterProfile = .mk4) -> Mesh {
+        let objects = printObjects(photos: photos, settings: settings, name: "", printer: printer,
+                                   resolutionMM: resolutionMM)
+        if objects.count == 1 { return objects[0].mesh }
+        var merged = Mesh()
+        for object in objects {
+            let p = object.position ?? (printer.bedX / 2, printer.bedY / 2)
+            merged.append(object.mesh.translated(by: Vec3(Float(p.x - printer.bedX / 2), Float(p.y - printer.bedY / 2), 0)))
+        }
+        return merged
+    }
+
+    /// Zusammengebautes Modell zum Anschauen: Y nach oben, Bildseite bzw. Vorderseite zur Kamera (+Z).
+    public static func previewMesh(photos: [PhotoInput], settings s: LithophaneSettings,
+                                   resolutionMM: Double) -> Mesh {
+        switch s.shape {
+        case .flat:
+            var flat = s
+            flat.shape = .flat
+            let map = heightMap(photos: photos, settings: flat, resolutionMM: resolutionMM)
+            return FlatLithophaneBuilder.mesh(from: map).centeredOnBed()
+        case .cylinder:
+            let map = heightMap(photos: photos, settings: s, resolutionMM: resolutionMM)
+            let height = Float(s.cylinder.heightMM)
+            return CylinderLithophaneBuilder.mesh(from: map, innerRadiusMM: s.cylinder.innerRadiusMM)
+                .mapped { Vec3($0.x, $0.z - height / 2, -$0.y) }
+        case .box:
+            let height = Float(s.box.heightMM)
+            return BoxLithophaneBuilder.assembledMesh(photos: photos, settings: s, resolutionMM: resolutionMM)
+                .mapped { Vec3($0.x, $0.z - height / 2, -$0.y) }
+        }
     }
 }
 

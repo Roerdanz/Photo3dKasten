@@ -262,6 +262,102 @@ final class CylinderTests: XCTestCase {
     }
 }
 
+final class BoxTests: XCTestCase {
+    private func boxSettings(_ construction: BoxConstruction) -> LithophaneSettings {
+        var s = LithophaneSettings()
+        s.shape = .box
+        s.box.construction = construction
+        s.box.baseWidthMM = 60
+        s.box.baseDepthMM = 40
+        s.box.clearanceMM = 0
+        s.box.heightMM = 50
+        s.resolutionMM = 1
+        return s
+    }
+
+    private func photo(_ seed: Int) -> PhotoInput {
+        var px = [Float]()
+        for y in 0..<16 { for x in 0..<24 { px.append(Float((x * seed + y) % 9) / 8) } }
+        return PhotoInput(image: GrayImage(width: 24, height: 16, pixels: px))
+    }
+
+    func testPolygonPrismIsWatertight() {
+        let s = boxSettings(.panels)
+        let post = BoxLithophaneBuilder.postMesh(s)
+        XCTAssertTrue(post.isWatertight)
+        let area = Extrusion.signedArea(BoxLithophaneBuilder.postOutline(s))
+        XCTAssertEqual(post.signedVolume, area * 50, accuracy: 0.01)
+        // L-förmiger Umriss (nicht konvex)
+        typealias P = Extrusion.Point2
+        let l = Extrusion.prism([P(0, 0), P(4, 0), P(4, 1), P(1, 1), P(1, 3), P(0, 3)], top: 2)
+        XCTAssertTrue(l.isWatertight)
+        XCTAssertEqual(l.signedVolume, (4 + 2) * 2, accuracy: 1e-4)
+    }
+
+    func testOnePieceUniformVolume() {
+        var s = boxSettings(.onePiece)
+        s.minThicknessMM = 1
+        s.maxThicknessMM = 2
+        let black = PhotoInput(image: GrayImage(width: 4, height: 4, fill: 0))
+        let mesh = LithophaneBuilder.build(photos: [black], settings: s)
+        XCTAssertTrue(mesh.isWatertight)
+        // Außen 64 × 44, innen 60 × 40, Höhe 50
+        XCTAssertEqual(mesh.signedVolume, (64 * 44 - 60 * 40) * 50, accuracy: 1)
+        XCTAssertEqual(mesh.size.x, 64, accuracy: 1e-3)
+        XCTAssertEqual(mesh.size.y, 44, accuracy: 1e-3)
+        XCTAssertEqual(mesh.size.z, 50, accuracy: 1e-3)
+    }
+
+    func testOnePieceWithPhotosIsWatertight() {
+        let s = boxSettings(.onePiece)
+        let mesh = LithophaneBuilder.build(photos: [photo(1), photo(2), photo(3)], settings: s)
+        XCTAssertTrue(mesh.isWatertight)
+        XCTAssertGreaterThan(mesh.signedVolume, 0)
+        let map = LithophaneBuilder.heightMap(photos: [photo(1)], settings: s)
+        XCTAssertTrue(map.wraps)
+        XCTAssertEqual(map.widthMM, 200, accuracy: 1e-9)
+    }
+
+    func testPanelKitParts() {
+        let s = boxSettings(.panels)
+        let objects = LithophaneBuilder.printObjects(photos: [photo(1), photo(2), photo(3), photo(4)],
+                                                     settings: s, name: "Box")
+        XCTAssertEqual(objects.count, 8)
+        for o in objects {
+            XCTAssertTrue(o.mesh.isWatertight, o.name)
+            XCTAssertGreaterThan(o.mesh.signedVolume, 0, o.name)
+            XCTAssertEqual(o.mesh.bounds.min.z, 0, accuracy: 1e-4)
+            XCTAssertNotNil(o.position)
+        }
+        // Plattenbreite: innen 60 + Rand 3 − Pfosten 12 + 2 × 3 Nut − 2 × 0,3 Spiel
+        XCTAssertEqual(Double(objects[0].mesh.size.x), 60 + 3 - 12 + 6 - 0.6, accuracy: 1e-3)
+        XCTAssertEqual(Double(objects[1].mesh.size.x), 40 + 3 - 12 + 6 - 0.6, accuracy: 1e-3)
+    }
+
+    func testPanelsSitInSlots() {
+        // Zusammengebaut dürfen sich Platten und Pfosten nicht durchdringen: Plattenende liegt in der Nut.
+        let s = boxSettings(.panels)
+        let p = s.box.postSizeMM / 2, tb = s.effectiveBorderThicknessMM
+        let postCenterX = s.box.innerWidthMM / 2 + tb / 2
+        let panelHalf = BoxLithophaneBuilder.panelWidth(s, 0) / 2
+        let slotBottom = postCenterX - p + s.box.slotDepthMM
+        XCTAssertEqual(slotBottom - panelHalf, s.box.slotClearanceMM, accuracy: 1e-9)
+        XCTAssertGreaterThan(panelHalf, postCenterX - p)   // greift in den Pfosten
+        let assembled = BoxLithophaneBuilder.assembledMesh(photos: [photo(1)], settings: s, resolutionMM: 1)
+        XCTAssertEqual(Double(assembled.size.x), 60 + tb + 2 * p, accuracy: 1e-3)
+    }
+
+    func testBoxValidation() {
+        var s = boxSettings(.panels)
+        XCTAssertFalse(LithophaneValidator.check(s).contains { $0.severity == .error }, "\(LithophaneValidator.check(s))")
+        s.box.postSizeMM = 6
+        XCTAssertTrue(LithophaneValidator.check(s).contains { $0.severity == .error })
+        s = boxSettings(.onePiece)
+        s.box.baseWidthMM = 260
+        XCTAssertTrue(LithophaneValidator.check(s).contains { $0.severity == .error })
+    }
+}
+
 final class ValidationTests: XCTestCase {
     func testTooTallUprightIsError() {
         var s = LithophaneSettings()
