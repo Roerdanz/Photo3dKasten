@@ -15,12 +15,12 @@ struct Photo3dKastenApp: App {
                     .keyboardShortcut("o")
             }
             CommandGroup(after: .saveItem) {
-                Button("Als 3MF exportieren …") { model.export(.threeMF) }
+                Button(model.seriesMode ? "Serie exportieren …" : "Als 3MF exportieren …") { model.export(.threeMF) }
                     .keyboardShortcut("e")
                     .disabled(!model.canExport)
                 Button("Als STL exportieren …") { model.export(.stl) }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
-                    .disabled(!model.canExport)
+                    .disabled(!model.canExport || model.seriesMode)
             }
         }
     }
