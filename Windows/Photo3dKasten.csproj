@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- WebView2 bringt auch die (hier ungenutzte) WPF-Variante mit, deren WindowsBase nicht zu WinForms passt -->
+    <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+    <ApplicationIcon>Photo3dKasten.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Product>Photo3dKasten</Product>
+    <AssemblyTitle>Photo3dKasten</AssemblyTitle>
+    <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
+
+    <!-- Eine einzige EXE, die nichts installiert und kein .NET voraussetzt -->
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <!-- Oberfläche und Rechenkern, vorher mit „node Web/build.mjs“ gebaut -->
+    <EmbeddedResource Include="..\Web\dist\**\*" LogicalName="web/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="CheckWeb" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('..\Web\dist\LithoWeb.wasm')" Text="Web/dist fehlt. Erst den Rechenkern und die Oberfläche bauen (siehe README)." />
+  </Target>
+</Project>

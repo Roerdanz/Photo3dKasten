@@ -15,3 +15,10 @@ Package.resolved
 # Exporte
 *.stl
 *.3mf
+
+# Windows-App und Oberfläche
+LithoWeb/.build/
+Web/node_modules/
+Web/dist/
+Windows/bin/
+Windows/obj/

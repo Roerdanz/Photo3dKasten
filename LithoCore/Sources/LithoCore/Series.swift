@@ -69,9 +69,14 @@ public enum SeriesBuilder {
     /// Einstellungen für ein einzelnes Foto der Serie (Format ggf. gedreht oder aus dem Foto).
     public static func settings(for photo: PhotoInput, base: LithophaneSettings,
                                 options: SeriesOptions) -> LithophaneSettings {
+        settings(aspectRatio: photo.image.aspectRatio, base: base, options: options)
+    }
+
+    /// Wie oben, braucht vom Foto aber nur das Seitenverhältnis (Breite/Höhe).
+    public static func settings(aspectRatio aspect: Double, base: LithophaneSettings,
+                                options: SeriesOptions) -> LithophaneSettings {
         var s = base
         guard s.shape == .flat else { return s }
-        let aspect = photo.image.aspectRatio
         switch options.sizeMode {
         case .fixed:
             break
@@ -92,9 +97,16 @@ public enum SeriesBuilder {
     /// Hinweise für die ganze Serie (je Hinweis nur einmal).
     public static func issues(items: [SeriesItem], base: LithophaneSettings, options: SeriesOptions,
                               printer: PrinterProfile = .mk4) -> [ValidationIssue] {
+        issues(aspectRatios: items.map(\.photo.image.aspectRatio), base: base, options: options, printer: printer)
+    }
+
+    /// Wie oben, braucht von den Fotos aber nur die Seitenverhältnisse.
+    public static func issues(aspectRatios: [Double], base: LithophaneSettings, options: SeriesOptions,
+                              printer: PrinterProfile = .mk4) -> [ValidationIssue] {
         var seen = Set<String>()
         var result = [ValidationIssue]()
-        let variants = items.isEmpty ? [base] : items.map { settings(for: $0.photo, base: base, options: options) }
+        let variants = aspectRatios.isEmpty
+            ? [base] : aspectRatios.map { settings(aspectRatio: $0, base: base, options: options) }
         for s in variants {
             for issue in LithophaneValidator.check(s, printer: printer) where seen.insert(issue.message).inserted {
                 result.append(issue)
@@ -146,14 +158,21 @@ public enum SeriesBuilder {
     /// Geschätzte Zahl der Dateien.
     public static func estimatedFileCount(items: [SeriesItem], base: LithophaneSettings, options: SeriesOptions,
                                           printer: PrinterProfile = .mk4) -> Int {
+        estimatedFileCount(aspectRatios: items.map(\.photo.image.aspectRatio), base: base, options: options,
+                           printer: printer)
+    }
+
+    /// Wie oben, braucht von den Fotos aber nur die Seitenverhältnisse.
+    public static func estimatedFileCount(aspectRatios: [Double], base: LithophaneSettings, options: SeriesOptions,
+                                          printer: PrinterProfile = .mk4) -> Int {
         let copies = max(1, options.copies)
         switch options.layout {
         case .onePerFile:
-            return items.count * copies
+            return aspectRatios.count * copies
         case .fillPlates:
             var parts = [(Double, Double)]()
-            for item in items {
-                let s = settings(for: item.photo, base: base, options: options)
+            for aspect in aspectRatios {
+                let s = settings(aspectRatio: aspect, base: base, options: options)
                 let f = footprints(s)
                 for _ in 0..<copies { parts += f }
             }
