@@ -20,7 +20,7 @@ jobs:
         run: swift test --package-path LithoCore
 
   build:
-    runs-on: macos-15-intel  # arm64-Mac-Runner sind bei GitHub derzeit knapp
+    runs-on: macos-15  # Universal-Build; macos-15-intel bekam am 22.12.2026 wiederholt keinen Runner
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
