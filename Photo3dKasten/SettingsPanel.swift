@@ -335,8 +335,14 @@ struct SettingsPanel: View {
             NumberRow(title: "Kabelloch Ø", value: $model.settings.lamp.holeDiameterMM, range: 4...30, step: 0.5,
                       unit: "mm", fractionDigits: 1)
         case .e14, .e27:
-            NumberRow(title: "Loch für Gewinderohr Ø", value: $model.settings.lamp.holeDiameterMM, range: 4...30,
-                      step: 0.5, unit: "mm", fractionDigits: 1)
+            if model.settings.shape == .box {
+                // Eckiger Sockel: Fassung wird in den Ständer geklebt (+0,4 mm Spiel für den Kleber)
+                NumberRow(title: "Fassung außen Ø", value: $model.settings.lamp.holderDiameterMM, range: 14...60,
+                          step: 0.5, unit: "mm", fractionDigits: 1)
+            } else {
+                NumberRow(title: "Loch für Gewinderohr Ø", value: $model.settings.lamp.holeDiameterMM, range: 4...30,
+                          step: 0.5, unit: "mm", fractionDigits: 1)
+            }
         }
         Button("Standardmaße") { model.settings.lamp.resetDimensions() }
             .disabled(!model.settings.lamp.hasCustomDimensions)

@@ -623,6 +623,32 @@ final class LampTests: XCTestCase {
         XCTAssertEqual(e.lamp.bulbDiameterMM, 60)
     }
 
+    func testBoxBaseIsFrameWithStand() {
+        var s = lampSettings(.box, .e14)
+        let base = LampPartsBuilder.base(s)!
+        assertShellsWatertight(base)
+        // Ständer: 20 mm über dem Rahmen, Bohrung = Fassung + Klebespalt
+        let top = Double(base.bounds.max.z)
+        XCTAssertEqual(top, LampPartsBuilder.plateThicknessMM + 20, accuracy: 0.01)
+        let standTop = base.vertices.filter { Double($0.z) > top - 0.01 }
+            .map { Double(($0.x * $0.x + $0.y * $0.y).squareRoot()) }
+        XCTAssertEqual(standTop.min()!, (23 + 0.4) / 2, accuracy: 0.01)
+        XCTAssertEqual(standTop.max()!, (23 + 0.4) / 2 + 3, accuracy: 0.01)
+        // Schlitz: kein Punkt des Ständers vor der Mitte in +Y-Richtung innerhalb der Schlitzbreite
+        XCTAssertFalse(base.vertices.contains { Double($0.z) > LampPartsBuilder.plateThicknessMM + 0.01
+            && abs(Double($0.x)) < 3.7 && $0.y > 0 && Double($0.y) < 20 })
+        // abgerundete Ecken
+        let corner = Vec3(base.bounds.max.x, base.bounds.max.y, 0)
+        XCTAssertFalse(base.vertices.contains { abs($0.x - corner.x) < 0.5 && abs($0.y - corner.y) < 0.5 })
+        // eigene Fassung
+        s.lamp.holderDiameterMM = 30
+        XCTAssertEqual(Double(LampPartsBuilder.base(s)!.bounds.max.z), top, accuracy: 0.01)
+        assertShellsWatertight(LampPartsBuilder.base(s)!)
+        // Sockel bekommt Brim
+        let objects = LampPartsBuilder.printObjects(s, name: "")
+        XCTAssertTrue(objects[0].slicerSettings.contains { $0.key == "brim_type" && $0.value == "outer_only" })
+    }
+
     func testLampSettingsRoundTrip() throws {
         var s = LithophaneSettings()
         s.lamp.lightSource = .e14
