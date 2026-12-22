@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   core-portable:
-    # Der Rechenkern muss ohne Apple-Frameworks laufen (spätere Windows-App).
+    # Der Rechenkern muss ohne Apple-Frameworks laufen (Windows-App).
     runs-on: ubuntu-latest
     container: swift:6.0-jammy
     steps:
@@ -52,15 +52,96 @@ jobs:
           name: Photo3dKasten-${{ github.sha }}
           path: Photo3dKasten.zip
 
-      - name: Release „Neueste Version“ aktualisieren (nur main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  windows-core:
+    # Rechenkern für die Windows-App als WebAssembly
+    runs-on: ubuntu-latest
+    container: swift:6.1.3-jammy
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: WebAssembly-SDK installieren
+        run: |
+          swift sdk install \
+            https://github.com/swiftwasm/swift/releases/download/swift-wasm-6.1-RELEASE/swift-wasm-6.1-RELEASE-wasm32-unknown-wasi.artifactbundle.zip \
+            --checksum 7550b4c77a55f4b637c376f5d192f297fe185607003a6212ad608276928db992
+      - name: Kern bauen
+        run: swift build --package-path LithoWeb -c release --swift-sdk 6.1-RELEASE-wasm32-unknown-wasi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LithoWeb
+          path: LithoWeb/.build/release/LithoWeb.wasm
+          retention-days: 1
+
+  windows:
+    needs: windows-core
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LithoWeb
+          path: wasm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Oberfläche zusammenstellen
+        working-directory: Web
+        run: |
+          npm ci
+          node build.mjs ../wasm/LithoWeb.wasm
+
+      - name: App bauen (eine EXE)
+        run: dotnet publish Windows/Photo3dKasten.csproj -c Release -o publish
+
+      - name: Selbsttest (App starten, exportieren, Bild vom Fenster)
+        run: |
+          New-Item -ItemType Directory selbsttest | Out-Null
+          $app = Start-Process publish/Photo3dKasten.exe -ArgumentList '--selbsttest', 'selbsttest' -PassThru
+          if (-not $app.WaitForExit(180000)) { $app.Kill(); throw 'Selbsttest: keine Antwort nach 3 Minuten' }
+          Get-ChildItem -Recurse selbsttest | Format-Table Length, Name
+          Get-Content selbsttest/Ergebnis.txt
+          if ($app.ExitCode -ne 0) { throw 'Selbsttest fehlgeschlagen' }
+          $files = @(Get-ChildItem -Recurse selbsttest -Include *.3mf, *.stl)
+          if ($files.Count -ne 5 -or ($files | Where-Object Length -lt 100KB)) { throw 'Es fehlen exportierte Dateien' }
+
+      - name: Selbsttest-Ergebnis aufheben
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Selbsttest-Windows
+          path: selbsttest
+          retention-days: 7
+
+      - name: App als Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Photo3dKasten-Windows-${{ github.sha }}
+          path: publish/Photo3dKasten.exe
+
+  release:
+    # Release „Neueste Version“ mit Mac- und Windows-App (nur main)
+    needs: [core-portable, build, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Photo3dKasten-*
+          merge-multiple: true
+          path: apps
+      - name: Release aktualisieren
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git tag -f neueste
           git push -f origin neueste
           gh release delete neueste --yes || true
-          gh release create neueste Photo3dKasten.zip \
+          gh release create neueste apps/Photo3dKasten.zip apps/Photo3dKasten.exe \
             --title "Photo3dKasten – neueste Version" \
-            --notes "Automatisch gebaut aus main (${GITHUB_SHA::7}). Beim ersten Öffnen: siehe README, Abschnitt „App ohne Xcode starten“." \
+            --notes "Mac: Photo3dKasten.zip, Windows 10/11: Photo3dKasten.exe. Automatisch gebaut aus main (${GITHUB_SHA::7}). Hinweise zum ersten Start stehen in der README." \
             --prerelease

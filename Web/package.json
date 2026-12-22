@@ -1,0 +1,11 @@
+{
+  "name": "photo3dkasten-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "libheif-js": "1.23.7"
+  }
+}
