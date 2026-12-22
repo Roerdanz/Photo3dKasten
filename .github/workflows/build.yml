@@ -123,7 +123,12 @@ jobs:
   release:
     # Release „Neueste Version“ mit Mac- und Windows-App (nur main)
     needs: [core-portable, build, windows]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # „cancelled“ heißt beim Mac-Build: GitHub hatte keinen Mac frei. Dann erscheint die Windows-App trotzdem,
+    # und die bisherige Mac-App bleibt im Release. Echte Fehler verhindern das Release weiterhin.
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.core-portable.result == 'success' && needs.windows.result == 'success'
+      && (needs.build.result == 'success' || needs.build.result == 'cancelled')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -138,10 +143,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          MAC="Mac: Photo3dKasten.zip"
+          if [ ! -f apps/Photo3dKasten.zip ]; then
+            gh release download neueste --pattern Photo3dKasten.zip --dir apps
+            MAC="$MAC (voriger Stand, der neue Mac-Build steht noch aus)"
+          fi
           git tag -f neueste
           git push -f origin neueste
           gh release delete neueste --yes || true
           gh release create neueste apps/Photo3dKasten.zip apps/Photo3dKasten.exe \
             --title "Photo3dKasten – neueste Version" \
-            --notes "Mac: Photo3dKasten.zip, Windows 10/11: Photo3dKasten.exe. Automatisch gebaut aus main (${GITHUB_SHA::7}). Hinweise zum ersten Start stehen in der README." \
+            --notes "$MAC, Windows 10/11: Photo3dKasten.exe. Automatisch gebaut aus main (${GITHUB_SHA::7}). Hinweise zum ersten Start stehen in der README." \
             --prerelease
