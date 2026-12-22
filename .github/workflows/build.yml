@@ -120,38 +120,43 @@ jobs:
           name: Photo3dKasten-Windows-${{ github.sha }}
           path: publish/Photo3dKasten.exe
 
-  release:
-    # Release „Neueste Version“ mit Mac- und Windows-App (nur main)
-    needs: [core-portable, build, windows]
-    # „cancelled“ heißt beim Mac-Build: GitHub hatte keinen Mac frei. Dann erscheint die Windows-App trotzdem,
-    # und die bisherige Mac-App bleibt im Release. Echte Fehler verhindern das Release weiterhin.
-    if: >-
-      always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && needs.core-portable.result == 'success' && needs.windows.result == 'success'
-      && (needs.build.result == 'success' || needs.build.result == 'cancelled')
+  # Release „Neueste Version“ (nur main). Beide Apps erscheinen getrennt: GitHub hat oft keinen Mac frei,
+  # dann bleibt die bisherige Mac-App im Release, bis der Mac-Build nachgeholt ist.
+  release-windows:
+    needs: [core-portable, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: Photo3dKasten-*
-          merge-multiple: true
-          path: apps
-      - name: Release aktualisieren
-        env:
-          GH_TOKEN: ${{ github.token }}
+          name: Photo3dKasten-Windows-${{ github.sha }}
+      - name: Windows-App veröffentlichen
         run: |
-          MAC="Mac: Photo3dKasten.zip"
-          if [ ! -f apps/Photo3dKasten.zip ]; then
-            gh release download neueste --pattern Photo3dKasten.zip --dir apps
-            MAC="$MAC (voriger Stand, der neue Mac-Build steht noch aus)"
-          fi
           git tag -f neueste
           git push -f origin neueste
-          gh release delete neueste --yes || true
-          gh release create neueste apps/Photo3dKasten.zip apps/Photo3dKasten.exe \
-            --title "Photo3dKasten – neueste Version" \
-            --notes "$MAC, Windows 10/11: Photo3dKasten.exe. Automatisch gebaut aus main (${GITHUB_SHA::7}). Hinweise zum ersten Start stehen in der README." \
-            --prerelease
+          TITLE="Photo3dKasten – neueste Version"
+          NOTES="Mac: Photo3dKasten.zip, Windows 10/11: Photo3dKasten.exe. Automatisch gebaut, Hinweise zum ersten Start stehen in der README."
+          gh release view neueste > /dev/null 2>&1 \
+            || gh release create neueste --title "$TITLE" --notes "$NOTES" --prerelease
+          gh release edit neueste --title "$TITLE" --notes "$NOTES" --prerelease
+          gh release upload neueste Photo3dKasten.exe --clobber
+
+  release-mac:
+    needs: [build, release-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Photo3dKasten-${{ github.sha }}
+      - name: Mac-App veröffentlichen
+        run: gh release upload neueste Photo3dKasten.zip --clobber
